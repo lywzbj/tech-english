@@ -39,7 +39,7 @@ watch(
 <template>
   <div class="page wrong-page">
     <div class="wrong-topbar">
-      <button type="button" class="back-link" @click="router.push(`/grammar/${route.params.slug}`)">
+      <button type="button" class="back-link" @click="router.push(`/grammar/${route.params.slug}/lesson`)">
         <el-icon><ArrowLeft /></el-icon> 返回讲义
       </button>
       <button type="button" class="link-btn" @click="router.push('/grammar')">语法地图</button>

@@ -18,6 +18,25 @@ describe('markdown helpers', () => {
     ])
   })
 
+  it('aligns toc ids with rendered anchors for links and duplicate headings', () => {
+    const source = `
+## [API design](https://example.com/api)
+## Errors
+## Errors
+`
+    const toc = extractToc(source)
+    expect(toc).toEqual([
+      { id: 'h-api-design', text: 'API design', level: 2 },
+      { id: 'h-errors', text: 'Errors', level: 2 },
+      { id: 'h-errors-1', text: 'Errors', level: 2 },
+    ])
+
+    const html = renderMarkdown(source)
+    for (const item of toc) {
+      expect(html).toContain(`id="${item.id}"`)
+    }
+  })
+
   it('does not render raw script tags', () => {
     const html = renderMarkdown('<script>alert("x")</script>\n\n## Safe heading')
     expect(html).not.toContain('<script')

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Right } from '@element-plus/icons-vue'
+import { ArrowLeft, Reading, Right } from '@element-plus/icons-vue'
 import { grammarApi } from '@/api'
 import { renderMarkdown } from '@/utils/markdown'
 import { errorMessage } from '@/utils/error'
@@ -57,6 +57,13 @@ async function load(slug: string) {
 function goPractice() {
   if (lesson.value) {
     router.push(`/grammar/${lesson.value.topic.slug}/practice`)
+  }
+}
+
+/** 独立精读页：长讲义不再挤在节点页的小滚动框里。 */
+function goReading() {
+  if (lesson.value) {
+    router.push(`/grammar/${lesson.value.topic.slug}/lesson`)
   }
 }
 
@@ -169,6 +176,10 @@ watch(
             进入闯关
             <span class="cta-count">3 张试卷</span>
             <el-icon class="el-icon--right"><Right /></el-icon>
+          </el-button>
+          <el-button plain size="large" @click="goReading">
+            <el-icon><Reading /></el-icon>
+            <span>精读讲义</span>
           </el-button>
           <button
             v-if="lesson.history.recentWrong.length"

@@ -71,6 +71,12 @@ const router = createRouter({
           meta: { title: '语法课' },
         },
         {
+          path: 'grammar/:slug/lesson',
+          name: 'grammar-reading',
+          component: () => import('@/views/GrammarReadingView.vue'),
+          meta: { title: '语法讲义' },
+        },
+        {
           path: 'grammar/:slug/practice',
           name: 'grammar-practice',
           component: () => import('@/views/GrammarPracticeView.vue'),

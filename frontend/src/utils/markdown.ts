@@ -91,10 +91,23 @@ interface HeadingLine {
   level: number
 }
 
+/**
+ * 标题原文 → 纯文本。与 markdown-it-anchor 取 token 文本的结果保持一致：
+ * 图片取 alt、链接取文字，去掉强调和行内代码标记，否则 TOC 的 id 会和渲染出的锚点对不上。
+ */
+function headingText(raw: string): string {
+  return raw
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~]/g, '')
+    .trim()
+}
+
 /** 扫描正文里的 2-5 级标题（跳过代码块），toc 与小节切分共用。 */
 function scanHeadings(source: string): HeadingLine[] {
   const lines = (source || '').split('\n')
   const headings: HeadingLine[] = []
+  const usedIds = new Set<string>()
   let inCode = false
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].trim().startsWith('```')) {
@@ -104,8 +117,17 @@ function scanHeadings(source: string): HeadingLine[] {
     if (inCode) continue
     const match = /^(#{2,5})\s+(.+)$/.exec(lines[i].trim())
     if (!match) continue
-    const text = match[2].replace(/[*_`]/g, '').trim()
-    headings.push({ index: i, id: headingId(text), text, level: match[1].length })
+    const text = headingText(match[2])
+    // markdown-it-anchor 对重复标题追加 -1、-2；这里用同样的规则生成 id。
+    const baseId = headingId(text)
+    let id = baseId
+    let suffix = 1
+    while (usedIds.has(id)) {
+      id = `${baseId}-${suffix}`
+      suffix += 1
+    }
+    usedIds.add(id)
+    headings.push({ index: i, id, text, level: match[1].length })
   }
   return headings
 }

@@ -89,7 +89,7 @@ function openPaper(paper: PaperSummary) {
 
 function goLesson() {
   if (data.value) {
-    router.push(`/grammar/${data.value.topic.slug}`)
+    router.push(`/grammar/${data.value.topic.slug}/lesson`)
   } else {
     router.push('/grammar')
   }

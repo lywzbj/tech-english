@@ -38,7 +38,7 @@ const target = computed(() => auth.profile?.targetBand?.toFixed(1) ?? '—')
 
 function active(name: string) {
   if (name === 'grammar') {
-    return ['grammar', 'grammar-lesson', 'grammar-practice', 'grammar-paper', 'grammar-wrong']
+    return ['grammar', 'grammar-lesson', 'grammar-reading', 'grammar-practice', 'grammar-paper', 'grammar-wrong']
       .includes(String(route.name))
   }
   if (name === 'reading') return route.name === 'reading' || route.name === 'reading-detail'

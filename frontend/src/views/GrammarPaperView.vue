@@ -312,6 +312,15 @@ function goPapers() {
 
 function goLesson() {
   if (topic.value) {
+    router.push(`/grammar/${topic.value.slug}/lesson`)
+  } else {
+    router.push('/grammar')
+  }
+}
+
+/** 编辑讲义在节点页，阅读页只读；讲义缺内容时回节点页补全。 */
+function goNode() {
+  if (topic.value) {
     router.push(`/grammar/${topic.value.slug}`)
   } else {
     router.push('/grammar')
@@ -429,11 +438,11 @@ watch(
             <strong>试卷暂未组完</strong>
             <p>
               {{ generationError }}
-              讲义不完整时请先回讲义页补全，再重试生成。
+              讲义不完整时请先回节点页补全，再重试生成。
             </p>
           </div>
           <div class="ai-error-actions">
-            <el-button v-if="generationError.includes('讲义')" size="small" @click="goLesson">
+            <el-button v-if="generationError.includes('讲义')" size="small" @click="goNode">
               去补讲义
             </el-button>
             <el-button
