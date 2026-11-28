@@ -24,6 +24,7 @@ import com.techenglish.reading.ReadingTag;
 import com.techenglish.reading.ReadingTagRepository;
 import com.techenglish.reading.TagGroup;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -101,6 +102,13 @@ public class GrammarService {
     /** One generation at a time per paper: a READY paper is immutable, and two tabs
      *  must not both fill the remaining slots with near-duplicate questions. */
     private final ConcurrentMap<Long, Object> paperLocks = new ConcurrentHashMap<>();
+
+    /** Non-final and defaulted so unit tests can run without a Spring context.
+     *  When false, prerequisite edges shape only the recommended route and the
+     *  knowledge tree; every published topic is enterable. Paper tiers still
+     *  unlock one by one. Set GRAMMAR_ENFORCE_PREREQUISITES=true for strict gating. */
+    @Value("${app.grammar.enforce-prerequisites:false}")
+    private boolean enforcePrerequisites;
 
     @Transactional(readOnly = true)
     public GrammarDtos.GrammarPathResponse path(Long userId) {
@@ -1280,6 +1288,8 @@ public class GrammarService {
     /**
      * Prerequisite graph loaded from grammar_topic_edge: downIds keyed by the dependent
      * (up) topic, plus id→slug for rendering. grammar_topic.prerequisites is no longer read.
+     * With app.grammar.enforce-prerequisites=false the edges express the recommended
+     * learning order and drive the knowledge tree only; they do not gate entry.
      */
     private record PrereqGraph(Map<Long, List<Long>> downIdsByUpId, Map<Long, String> slugById) {
     }
@@ -1317,7 +1327,7 @@ public class GrammarService {
             status = GrammarStatus.MASTERED;
         } else if (progress != null && progress.getStatus() == GrammarStatus.IN_PROGRESS) {
             status = GrammarStatus.IN_PROGRESS;
-        } else if (prereqIds.isEmpty() || prerequisiteMet) {
+        } else if (!enforcePrerequisites || prereqIds.isEmpty() || prerequisiteMet) {
             status = GrammarStatus.AVAILABLE;
         } else {
             status = GrammarStatus.LOCKED;

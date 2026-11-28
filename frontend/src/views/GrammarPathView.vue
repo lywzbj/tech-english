@@ -128,7 +128,7 @@ onMounted(load)
         <p class="eyebrow">GRAMMAR PATH</p>
         <h1 class="page-title">把语法拆成可以通关的节点</h1>
         <p class="page-subtitle">
-          每个节点一个规则，配技术场景例句和三张闯关卷。基础 → 进阶 → 挑战逐档提升，每卷 80 分通过后解锁下一卷，三卷都通过即掌握。
+          按四层推荐路线学习，节点可自由进入。每个节点一个规则，配技术场景例句和三张闯关卷。基础 → 进阶 → 挑战逐档提升，每卷 80 分通过后解锁下一卷，三卷都通过即掌握。
         </p>
       </div>
       <div class="path-header-side">
@@ -257,14 +257,14 @@ onMounted(load)
             <el-input v-model="form.world" maxlength="80" placeholder="填现有世界名挂入该组，留空则新建“自定义知识点”世界" />
           </el-form-item>
         </div>
-        <el-form-item label="前置知识点（需全部掌握后解锁本节点）">
+        <el-form-item label="推荐前置知识点（用于学习顺序与知识树连线，不锁定节点）">
           <el-select
             v-model="form.prerequisites"
             multiple
             filterable
             clearable
             style="width: 100%"
-            placeholder="不选则立即可学"
+            placeholder="不选则作为起点"
           >
             <el-option v-for="opt in prereqOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>

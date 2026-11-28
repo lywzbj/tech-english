@@ -56,10 +56,18 @@ public final class GrammarSeedData {
         return new ExerciseSeed(id, "MCQ", prompt, options, answer, explanation);
     }
 
+    /**
+     * Recommended syllabus, ordered from the sentence foundation to IELTS-style
+     * mood and conditionals. The list order is also the display / sort order;
+     * prerequisite edges are advisory and do not hard-lock topics.
+     */
     public static List<TopicSeed> topics() {
         return List.of(
+                // ------------------------------------------------------------------
+                // 第一层 · 句子地基
+                // ------------------------------------------------------------------
                 new TopicSeed(
-                        "sentence-basics", "句子成分与基本语序", "句子地基", 1, "A1",
+                        "sentence-basics", "句子成分与基本语序", "第一层 · 句子地基", 1, "A1",
                         "先找主语和谓语，写出完整英语句子。",
                         List.of(),
                         "英语句子通常必须有主语和谓语。中文可以省略主语，英语不能。技术写作里优先用“谁做什么”的主动结构。",
@@ -87,9 +95,41 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "subject-verb-agreement", "主谓一致", "句子地基", 1, "A2",
-                        "谓语和真正的主语保持一致，小心被介词短语干扰。",
+                        "sentence-patterns", "五大基本句型", "第一层 · 句子地基", 1, "A2",
+                        "主谓、主谓宾、主系表、主谓双宾、主谓宾补，先看动词再定句型。",
                         List.of("sentence-basics"),
+                        "英语句子由主语和谓语动词决定骨架。按动词带什么成分，分成五大基本句型：主谓（SV）、主谓宾（SVO）、主系表（SVC）、主谓双宾（SVOO）、主谓宾补（SVOC）。判断句型先看动词：不及物动词后面不需要宾语；及物动词需要一个宾语；系动词后面接表语；give、send、offer 等可以带两个宾语；make、keep、find 等可以带宾语补足语。",
+                        "先圈出谓语动词，再问三个问题：后面有没有宾语？宾语是不是两个？宾语后面还有没有形容词、名词或不定式来补充说明？The service crashed 是主谓；The API returns JSON 是主谓宾；The logs are noisy 是主系表；The team gave the client a demo 是主谓双宾；The incident made the team cautious 是主谓宾补。",
+                        "及物动词漏宾语（The API returns.）；把名词当表语（The logs are noise. 应为 noisy）；双宾动词后介词乱加（explain me the issue 应为 explain the issue to me）；宾补前多写 to（make the service to restart 应为 make the service restart）。",
+                        List.of(
+                                ex("The service crashed.",
+                                        "服务崩溃了。", "主谓：crash 是不及物动词，后面不需要宾语。"),
+                                ex("The API returns JSON.",
+                                        "这个接口返回 JSON。", "主谓宾：return 是及物动词，JSON 是宾语。"),
+                                ex("The logs are noisy.",
+                                        "日志很吵。", "主系表：are 是系动词，noisy 是表语形容词。"),
+                                ex("The team gave the client a demo.",
+                                        "团队给客户演示了一遍。", "主谓双宾：the client 是间接宾语，a demo 是直接宾语。"),
+                                ex("The incident made the team cautious.",
+                                        "这次事故让团队变得谨慎。", "主谓宾补：cautious 补充说明 the team。")
+                        ),
+                        List.of(
+                                q("q1", "The service ____.",
+                                        List.of("crashed", "crashed it", "was crash"), "crashed",
+                                        "crash 在这里是不及物动词，主谓结构不需要宾语。"),
+                                q("q2", "Which sentence is 主系表?",
+                                        List.of("The API returns JSON.", "The logs are noisy.",
+                                                "The team gave the client a demo."),
+                                        "The logs are noisy.", "are 是系动词，noisy 是表语。"),
+                                q("q3", "The incident made the team ____.",
+                                        List.of("cautious", "cautiously", "to be cautious"), "cautious",
+                                        "make + 宾语 + 形容词作宾补，不加 to。")
+                        )
+                ),
+                new TopicSeed(
+                        "subject-verb-agreement", "主谓一致", "第一层 · 句子地基", 1, "A2",
+                        "谓语和真正的主语保持一致，小心被介词短语干扰。",
+                        List.of("sentence-patterns"),
                         "谓语动词要和主语在人称和数上一致。真正的主语可能被 of/in/with 等介词短语藏在后面。",
                         "先把介词短语划掉，再找核心名词。The number of users is growing 中，核心主语是 The number，不是 users。",
                         "写成 The list of items are...；这里核心主语是单数 The list，应该用 is。",
@@ -112,7 +152,7 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "articles", "冠词 a / an / the", "句子地基", 1, "A2",
+                        "articles", "冠词 a / an / the", "第一层 · 句子地基", 1, "A2",
                         "首次提到用 a/an，双方已知用 the，泛指复数常用零冠词。",
                         List.of("subject-verb-agreement"),
                         "a/an 表示一个不确定的、首次提到的可数名词；the 表示双方都知道的对象或独一无二的对象；复数或不可数名词泛指时通常不加冠词。",
@@ -138,7 +178,7 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "plural-nouns", "名词单复数与不可数名词", "句子地基", 1, "A2",
+                        "plural-nouns", "名词单复数与不可数名词", "第一层 · 句子地基", 1, "A2",
                         "可数名词注意复数，不可数名词不要加 -s。",
                         List.of("articles"),
                         "可数名词复数通常加 -s/-es；不规则复数需要单独记；information、feedback、software 等通常不可数。",
@@ -165,7 +205,7 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "prepositions", "介词 in / on / at 与常见搭配", "句子地基", 1, "A2",
+                        "prepositions", "介词 in / on / at 与常见搭配", "第一层 · 句子地基", 1, "A2",
                         "时间、地点和固定搭配分开记，不要逐字翻译。",
                         List.of("plural-nouns"),
                         "介词表达时间、地点、方式和关系。in 用于较大范围、月份、年份；on 用于具体日期和表面；at 用于具体时间点。",
@@ -190,7 +230,7 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "present-simple", "一般现在时", "时态与情态", 2, "A2",
+                        "present-simple", "一般现在时", "第一层 · 句子地基", 1, "A2",
                         "习惯、事实、规则和固定安排，用一般现在时。",
                         List.of("prepositions"),
                         "一般现在时表示习惯、事实、规则和固定安排；第三人称单数动词加 -s。",
@@ -216,7 +256,7 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "past-simple", "一般过去时", "时态与情态", 2, "A2",
+                        "past-simple", "一般过去时", "第一层 · 句子地基", 1, "A2",
                         "已经结束的过去动作，用一般过去时。",
                         List.of("present-simple"),
                         "一般过去时表示已经结束的过去动作或状态；常与 yesterday、last week、in 2024 等时间连用。",
@@ -241,7 +281,7 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "present-perfect", "现在完成时", "时态与情态", 2, "B1",
+                        "present-perfect", "现在完成时", "第一层 · 句子地基", 1, "B1",
                         "过去发生，但结果或经验与现在有关。",
                         List.of("past-simple"),
                         "现在完成时连接过去和现在：动作发生在过去，但结果或经验与现在有关。结构是 have/has + 过去分词。",
@@ -268,9 +308,38 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "future-forms", "将来表达 will / be going to / 现在进行时", "时态与情态", 2, "B1",
-                        "临时决定、计划、安排和时刻表，用不同的将来表达。",
+                        "past-perfect", "过去完成时", "第一层 · 句子地基", 1, "B1",
+                        "had + 过去分词，表示过去某时之前已经完成的动作。",
                         List.of("present-perfect"),
+                        "过去完成时的结构是 had + 过去分词，表示在过去某个时间点或某个过去动作之前已经完成或持续的动作，也就是“过去的过去”。常与 by the time、before、after、when 等连用。",
+                        "先找句子里的过去参照点（例如 we arrived、the release started），再判断另一个动作是否发生在它之前。事故复盘里特别常用：The service had crashed before we deployed the fix. By the time we checked the dashboard, the error rate had doubled.",
+                        "两个过去动作都用一般过去时，先后顺序不清；写成 had + 动词原形；by the time 从句误用过去完成时（从句通常用一般过去时，主句用过去完成时）。",
+                        List.of(
+                                ex("By the time we arrived, the service had restarted.",
+                                        "我们到达时，服务已经重启了。", "重启发生在 arrived 之前。"),
+                                ex("She had finished the review before the release.",
+                                        "她在发布前已经完成了评审。", "finished 发生在 release 之前。"),
+                                ex("The bug had existed for weeks before anyone noticed it.",
+                                        "这个 bug 在有人发现之前已经存在了几周。", "持续状态在过去参照点之前。")
+                        ),
+                        List.of(
+                                q("q1", "By the time we arrived, the service ____.",
+                                        List.of("restarted", "had restarted", "has restarted"), "had restarted",
+                                        "重启发生在 arrived 之前，用过去完成时。"),
+                                q("q2", "She ____ the review before the release.",
+                                        List.of("finished", "had finished", "has finished"), "had finished",
+                                        "评审在发布之前完成。"),
+                                q("q3", "Which sentence is correct?",
+                                        List.of("I had saw the log before the restart.", "I had seen the log before the restart.",
+                                                "I have seen the log before the restart yesterday."),
+                                        "I had seen the log before the restart.",
+                                        "had + 过去分词 seen；before the restart 是过去参照点。")
+                        )
+                ),
+                new TopicSeed(
+                        "future-forms", "将来表达 will / be going to / 现在进行时", "第一层 · 句子地基", 1, "B1",
+                        "临时决定、计划、安排和时刻表，用不同的将来表达。",
+                        List.of("past-perfect"),
                         "will 表示临时决定或预测；be going to 表示已有计划或明显迹象；现在进行时表示已安排的近期活动；一般现在时表示时刻表。",
                         "看语境选：It will probably work（预测）；We are going to migrate（计划）；I am meeting the client at 3（安排）；The train leaves at 8（时刻表）。",
                         "所有将来都用 will，会让表达显得不自然；已安排的事情更常用现在进行时。",
@@ -296,36 +365,42 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "modals", "情态动词", "时态与情态", 2, "B1",
-                        "用 can / may / must / should 表达能力、可能、义务和建议。",
+                        "comparatives", "比较结构", "第一层 · 句子地基", 1, "B1",
+                        "比较级、最高级、as...as、倍数与 fewer/less 的准确表达。",
                         List.of("future-forms"),
-                        "情态动词表达能力、许可、义务、建议和确定性；后面接动词原形。",
-                        "must 表示强义务或高确定；have to 表示外部要求；should 表示建议；may/might 表示可能；can 表示能力或允许。",
-                        "写出 He must to go / You should to check；情态动词后直接接动词原形。",
+                        "比较结构用来比较两个或多个人或事物。规则比较级加 -er 或 more，最高级加 -est 或 most；同级比较用 as + 形容词/副词 + as；倍数用 twice/three times as ... as；可数名词用 fewer，不可数名词用 less；比较级前可以用 much、far、a lot、slightly 修饰。",
+                        "先确认比较对象对等，再选结构。指标描述常用：This query is faster than the old one. The new cache is twice as fast as the old one. Fewer requests failed after the fix. The more indexes you add, the slower writes become.",
+                        "more better（重复比较级）；as tall than（应为 as tall as）；less users（可数用 fewer users）；twice more than（应为 twice as many as）。",
                         List.of(
-                                ex("You should back up the database before migrating.",
-                                        "迁移前你应该备份数据库。", "should + 动词原形，表示建议。"),
-                                ex("The logs might be incomplete; we need more evidence.",
-                                        "日志可能不完整，我们需要更多证据。", "might 表示可能性。"),
-                                ex("You must restart the service after changing the configuration.",
-                                        "修改配置后必须重启服务。", "must 表示强义务。")
+                                ex("This query is faster than the old one.",
+                                        "这个查询比旧查询快。", "短形容词加 -er，than 引出比较对象。"),
+                                ex("The new cache is twice as fast as the old one.",
+                                        "新缓存比旧缓存快一倍。", "倍数用 twice as ... as。"),
+                                ex("Fewer requests failed after the fix.",
+                                        "修复后失败的请求更少了。", "可数名词复数用 fewer。"),
+                                ex("The more indexes you add, the slower writes become.",
+                                        "索引加得越多，写入越慢。", "the more..., the more... 表示同步变化。")
                         ),
                         List.of(
-                                q("q1", "You ____ back up the database before migrating.",
-                                        List.of("should", "should to", "are should"), "should",
-                                        "情态动词后直接接动词原形。"),
-                                q("q2", "The logs ____ be incomplete; we need more evidence.",
-                                        List.of("might", "must to", "can to"), "might", "might 表示可能。"),
-                                q("q3", "Which sentence expresses strong obligation?",
-                                        List.of("You could restart the service.", "You must restart the service.",
-                                                "You might restart the service."),
-                                        "You must restart the service.", "must 表示强义务。")
+                                q("q1", "This query is ____ than the old one.",
+                                        List.of("fast", "faster", "more fast"), "faster",
+                                        "单音节形容词比较级加 -er。"),
+                                q("q2", "The new cache is twice ____ the old one.",
+                                        List.of("as fast as", "faster than", "more fast than"), "as fast as",
+                                        "倍数结构是 twice as ... as。"),
+                                q("q3", "____ requests failed after the fix.",
+                                        List.of("Less", "Fewer", "Fewest"), "Fewer",
+                                        "requests 是可数名词复数，用 fewer。")
                         )
                 ),
+
+                // ------------------------------------------------------------------
+                // 第二层 · 从句结构
+                // ------------------------------------------------------------------
                 new TopicSeed(
-                        "relative-clauses", "定语从句", "复杂句", 3, "B1",
+                        "relative-clauses", "定语从句", "第二层 · 从句结构", 2, "B1",
                         "用 who / which / that / whose / where 修饰名词。",
-                        List.of("modals"),
+                        List.of("comparatives"),
                         "定语从句用来修饰名词。who 指人，which 指物，that 可指人或物，whose 表示所属，where 表示地点。",
                         "定义性从句不用逗号；非定义性从句用逗号补充信息，并且不能用 that。",
                         "指物时用 who；或者在非定义性从句里用 that。",
@@ -348,9 +423,38 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "noun-clauses", "名词性从句", "复杂句", 3, "B1",
-                        "that / whether / what 引导的从句可以作主语、宾语或表语。",
+                        "adverbial-clauses", "状语从句", "第二层 · 从句结构", 2, "B1",
+                        "用 because/although/when/so that 建立因果、让步、时间与目的关系。",
                         List.of("relative-clauses"),
+                        "状语从句用连词把一个完整的句子变成另一个句子的状语，表达时间、原因、让步、目的、结果和条件。从句用陈述语序，不用疑问语序。常见连词：时间 when、while、before、after、as soon as、until；原因 because、since、as；让步 although、though、even though；目的 so that、in order that；结果 so...that、such...that。",
+                        "先判断两个句子之间是什么逻辑关系，再选连词。Because the latency spiked, we rolled back the release. Although the logs were incomplete, we found the root cause. We added a cache so that repeated queries would be faster. As soon as the health check failed, the deployment stopped.",
+                        "because 和 so 连用；although 和 but 连用；despite 后面接从句（despite 是介词，后接名词或 doing）；while 后面接短暂动词；从句用疑问语序。if/unless 条件从句的完整用法见“条件句”知识点。",
+                        List.of(
+                                ex("Because the latency spiked, we rolled back the release.",
+                                        "因为延迟飙升，我们回滚了发布。", "because 引导原因状语从句。"),
+                                ex("Although the logs were incomplete, we found the root cause.",
+                                        "虽然日志不完整，我们还是找到了根因。", "although 引导让步状语从句，不再加 but。"),
+                                ex("We added a cache so that repeated queries would be faster.",
+                                        "我们加了缓存，让重复查询更快。", "so that 引导目的状语从句。"),
+                                ex("As soon as the health check failed, the deployment stopped.",
+                                        "健康检查一失败，部署就停止了。", "as soon as 引导时间状语从句。")
+                        ),
+                        List.of(
+                                q("q1", "____ the latency spiked, we rolled back the release.",
+                                        List.of("Because", "Although", "So"), "Because",
+                                        "前后是因果关系。"),
+                                q("q2", "Although the logs were incomplete, we ____ the root cause.",
+                                        List.of("found", "but found", "so found"), "found",
+                                        "although 已表示让步，主句不再用 but。"),
+                                q("q3", "We added a cache ____ repeated queries would be faster.",
+                                        List.of("so that", "because", "although"), "so that",
+                                        "so that 引导目的状语从句。")
+                        )
+                ),
+                new TopicSeed(
+                        "noun-clauses", "名词性从句", "第二层 · 从句结构", 2, "B1",
+                        "that / whether / what 引导的从句可以作主语、宾语或表语。",
+                        List.of("adverbial-clauses"),
                         "名词性从句在句子中充当名词成分。that 引导陈述，whether/if 引导是否，what 引导“什么”。从句必须用陈述语序。",
                         "注意语序：I don't know what the problem is，而不是 what is the problem。",
                         "把从句写成疑问句语序：I don't know what is the problem。",
@@ -371,36 +475,14 @@ public final class GrammarSeedData {
                                         List.of("what", "that", "whether"), "what", "what 从句作 tell 的宾语。")
                         )
                 ),
+
+                // ------------------------------------------------------------------
+                // 第三层 · 非谓语与被动
+                // ------------------------------------------------------------------
                 new TopicSeed(
-                        "conditionals", "条件句", "复杂句", 3, "B2",
-                        "根据真实程度选择零、第一、第二或第三条件句。",
-                        List.of("noun-clauses"),
-                        "零条件：一般现在时 + 一般现在时；第一条件：if + 一般现在时, will + 动词原形；第二条件：if + 过去时, would + 动词原形；第三条件：if + had done, would have done。",
-                        "先判断事情是事实、可能、假设还是与过去相反，再选结构。if 从句里通常不用 will。",
-                        "If I will have time, I will...；if 从句用一般现在时表示将来。",
-                        List.of(
-                                ex("If the health check fails, the deployment will roll back.",
-                                        "如果健康检查失败，部署会回滚。", "第一条件句，真实可能。"),
-                                ex("If I had more time, I would write more tests.",
-                                        "如果我有更多时间，我会写更多测试。", "第二条件句，与现在事实相反。"),
-                                ex("If we had monitored the latency, we would have noticed the issue earlier.",
-                                        "如果我们当时监控了延迟，就会更早发现问题。", "第三条件句，与过去事实相反。")
-                        ),
-                        List.of(
-                                q("q1", "If the health check fails, the deployment ____.",
-                                        List.of("will roll back", "rolled back", "would roll back"), "will roll back",
-                                        "第一条件句：if + 一般现在时，主句用 will。"),
-                                q("q2", "If I ____ more time, I would write more tests.",
-                                        List.of("have", "had", "will have"), "had", "第二条件句用过去时表示与现在相反。"),
-                                q("q3", "If we had monitored the latency, we ____ the issue earlier.",
-                                        List.of("would notice", "would have noticed", "noticed"), "would have noticed",
-                                        "第三条件句：if + had done，主句用 would have done。")
-                        )
-                ),
-                new TopicSeed(
-                        "passive-voice", "被动语态", "复杂句", 3, "B1",
+                        "passive-voice", "被动语态", "第三层 · 非谓语与被动", 3, "B1",
                         "be + 过去分词，强调动作承受者或执行者不重要。",
-                        List.of("conditionals"),
+                        List.of("noun-clauses"),
                         "被动语态结构是 be + 过去分词；强调动作承受者、不知道执行者或执行者不重要时使用。",
                         "技术文档常用来描述流程：The database is backed up every night. The issue was detected by monitoring.",
                         "把被动写成 be + 动词原形，或者在不必要时滥用 by someone。",
@@ -426,7 +508,7 @@ public final class GrammarSeedData {
                         )
                 ),
                 new TopicSeed(
-                        "non-finite", "非谓语动词", "复杂句", 3, "B2",
+                        "non-finite", "非谓语动词", "第三层 · 非谓语与被动", 3, "B2",
                         "to do / doing / done 不能单独作谓语，但能承担多种句子成分。",
                         List.of("passive-voice"),
                         "非谓语动词包括 to do、doing、done；可以作主语、宾语、定语、状语，不能单独作谓语。",
@@ -448,6 +530,63 @@ public final class GrammarSeedData {
                                         "动名词作主语。"),
                                 q("q3", "The team finished ____ the migration.",
                                         List.of("to run", "running", "run"), "running", "finish doing。")
+                        )
+                ),
+
+                // ------------------------------------------------------------------
+                // 第四层 · 语气与条件
+                // ------------------------------------------------------------------
+                new TopicSeed(
+                        "modals", "情态动词", "第四层 · 语气与条件", 4, "B1",
+                        "用 can / may / must / should 表达能力、可能、义务和建议。",
+                        List.of("non-finite"),
+                        "情态动词表达能力、许可、义务、建议和确定性；后面接动词原形。",
+                        "must 表示强义务或高确定；have to 表示外部要求；should 表示建议；may/might 表示可能；can 表示能力或允许。",
+                        "写出 He must to go / You should to check；情态动词后直接接动词原形。",
+                        List.of(
+                                ex("You should back up the database before migrating.",
+                                        "迁移前你应该备份数据库。", "should + 动词原形，表示建议。"),
+                                ex("The logs might be incomplete; we need more evidence.",
+                                        "日志可能不完整，我们需要更多证据。", "might 表示可能性。"),
+                                ex("You must restart the service after changing the configuration.",
+                                        "修改配置后必须重启服务。", "must 表示强义务。")
+                        ),
+                        List.of(
+                                q("q1", "You ____ back up the database before migrating.",
+                                        List.of("should", "should to", "are should"), "should",
+                                        "情态动词后直接接动词原形。"),
+                                q("q2", "The logs ____ be incomplete; we need more evidence.",
+                                        List.of("might", "must to", "can to"), "might", "might 表示可能。"),
+                                q("q3", "Which sentence expresses strong obligation?",
+                                        List.of("You could restart the service.", "You must restart the service.",
+                                                "You might restart the service."),
+                                        "You must restart the service.", "must 表示强义务。")
+                        )
+                ),
+                new TopicSeed(
+                        "conditionals", "条件句", "第四层 · 语气与条件", 4, "B2",
+                        "根据真实程度选择零、第一、第二或第三条件句。",
+                        List.of("modals"),
+                        "零条件：一般现在时 + 一般现在时；第一条件：if + 一般现在时, will + 动词原形；第二条件：if + 过去时, would + 动词原形；第三条件：if + had done, would have done。",
+                        "先判断事情是事实、可能、假设还是与过去相反，再选结构。if 从句里通常不用 will。",
+                        "If I will have time, I will...；if 从句用一般现在时表示将来。",
+                        List.of(
+                                ex("If the health check fails, the deployment will roll back.",
+                                        "如果健康检查失败，部署会回滚。", "第一条件句，真实可能。"),
+                                ex("If I had more time, I would write more tests.",
+                                        "如果我有更多时间，我会写更多测试。", "第二条件句，与现在事实相反。"),
+                                ex("If we had monitored the latency, we would have noticed the issue earlier.",
+                                        "如果我们当时监控了延迟，就会更早发现问题。", "第三条件句，与过去事实相反。")
+                        ),
+                        List.of(
+                                q("q1", "If the health check fails, the deployment ____.",
+                                        List.of("will roll back", "rolled back", "would roll back"), "will roll back",
+                                        "第一条件句：if + 一般现在时，主句用 will。"),
+                                q("q2", "If I ____ more time, I would write more tests.",
+                                        List.of("have", "had", "will have"), "had", "第二条件句用过去时表示与现在相反。"),
+                                q("q3", "If we had monitored the latency, we ____ the issue earlier.",
+                                        List.of("would notice", "would have noticed", "noticed"), "would have noticed",
+                                        "第三条件句：if + had done，主句用 would have done。")
                         )
                 )
         );

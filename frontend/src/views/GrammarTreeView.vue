@@ -288,7 +288,7 @@ const option = computed<EChartsOption>(() => {
       formatter: (params: unknown) => {
         const p = params as { dataType?: string; data?: { raw?: GrammarTreeNode } }
         if (p.dataType === 'edge') {
-          return '<div style="font-size:12px">前置 → 依赖方向（箭头指向需要前置的节点）</div>'
+          return '<div style="font-size:12px">推荐先后 →（箭头指向后续节点，不锁定）</div>'
         }
         const node = p.data?.raw
         if (!node) return ''
@@ -377,7 +377,7 @@ const legend = computed(() => [
         <p class="eyebrow">KNOWLEDGE TREE</p>
         <h1 class="page-title">语法知识树</h1>
         <p class="page-subtitle">
-          树从上往下生长：箭头指向"需要该前置"的节点，上方是地基，下方是上层用法。节点颜色表示状态，大小随掌握度增长。滚轮缩放、拖拽平移，点击节点进入学习。
+          树从上往下生长：箭头表示推荐学习先后，不锁定节点，上方是地基，下方是上层用法。节点颜色表示状态，大小随掌握度增长。滚轮缩放、拖拽平移，点击节点进入学习。
         </p>
       </div>
       <div class="tree-header-side">
