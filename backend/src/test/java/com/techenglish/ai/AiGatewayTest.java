@@ -16,6 +16,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -68,6 +69,44 @@ class AiGatewayTest {
         assertThat(log.getValue().getStatus()).isEqualTo("SUCCESS");
         assertThat(log.getValue().getInputTokens()).isEqualTo(321);
         assertThat(log.getValue().getOutputTokens()).isEqualTo(123);
+    }
+
+    @Test
+    void toleratesDuplicateJsonKeysFromRealModels() {
+        AiCallLogRepository repository = mock(AiCallLogRepository.class);
+        // DeepSeek repeated "options" after "optionNotes". The DTOs are immutable
+        // records, so direct binding fails on the duplicate; reading through a
+        // JSON tree keeps the last value and then binds cleanly.
+        String content = """
+                {
+                  "exercises": [
+                    {
+                      "level": 1,
+                      "type": "MCQ",
+                      "skill": "recognize",
+                      "hardWords": ["build"],
+                      "prompt": "Which is a complete sentence?",
+                      "options": ["Because the build failed.", "The build failed."],
+                      "answer": "The build failed.",
+                      "explanation": "完整句子需要主语和谓语。",
+                      "optionNotes": ["because 从句不能单独成句", "正确：主语 The build + 谓语 failed"],
+                      "options": ["Because the build failed.", "The build failed."]
+                    }
+                  ]
+                }
+                """;
+        AiGateway gateway = gateway(new AiProperties(), new StubChatModel(content, 120, 60), repository);
+
+        GrammarGenDtos.ExerciseGenResponse response = gateway.generateGrammarExercises(7L, Map.of(
+                "point", "句子成分", "level", "A1", "tier", "BASIC", "count", "1",
+                "slots", "[]", "hardWords", "0-4", "techStack", "Java",
+                "existing", "", "context", ""));
+
+        assertThat(response.exercises()).singleElement().satisfies(item -> {
+            assertThat(item.prompt()).isEqualTo("Which is a complete sentence?");
+            assertThat(item.options()).hasSize(2);
+            assertThat(item.optionNotes()).hasSize(2);
+        });
     }
 
     @Test

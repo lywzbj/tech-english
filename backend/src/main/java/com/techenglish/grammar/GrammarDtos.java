@@ -33,15 +33,11 @@ public final class GrammarDtos {
             boolean locked,
             boolean completed,
             int sortOrder,
-            /** When a mastered topic suggests a review pass; null until the first boss pass. */
+            /** When a mastered topic suggests a review pass; null until the topic is mastered. */
             Instant nextReviewAt,
             /** SEED / USER / AI_PROPOSED / FROM_READING */
             String source
     ) {
-    }
-
-    /** One freshly drawn boss paper (rotated away from the last submitted set). */
-    public record BossDrawResponse(List<ExerciseDto> exercises, String bossSource) {
     }
 
     /** Full knowledge tree for visualisation: nodes carry mastery, edges carry dependencies. */
@@ -94,27 +90,129 @@ public final class GrammarDtos {
     public record ExampleDto(String sentence, String translation, String note) {
     }
 
-    public record ExerciseDto(
+    /** Header used by the paper list/detail pages; the lesson payload no longer carries exercises. */
+    public record PaperTopicDto(
+            Long id,
+            String slug,
+            String title,
+            String cefrLevel,
+            String summary,
+            String status,
+            double mastery
+    ) {
+    }
+
+    public record DifficultyTagDto(Long id, String name, String code) {
+    }
+
+    /** One persisted paper in the staged challenge list. */
+    public record PaperSummaryDto(
+            Long id,
+            int tier,
+            String title,
+            DifficultyTagDto difficultyTag,
+            int totalPoints,
+            int questionCount,
+            int targetQuestionCount,
+            int basicCount,
+            int mediumCount,
+            int complexCount,
+            int hardWordCount,
+            /** PENDING / PARTIAL / READY */
+            String status,
+            /** AI / SEED */
+            String source,
+            Double bestScore,
+            boolean passed,
+            boolean unlocked,
+            String lockedReason
+    ) {
+    }
+
+    public record PaperListResponse(
+            PaperTopicDto topic,
+            List<PaperSummaryDto> papers,
+            boolean aiConfigured
+    ) {
+    }
+
+    /** A fixed paper item. {@code points} is the item's share of the 100-point paper. */
+    public record PaperExerciseDto(
             String id,
             String type,
             String prompt,
             List<String> options,
             String skill,
             Integer level,
-            String source,
-            /** Boss paper only: the user has failed this question before and it was
-             *  pulled back in for wrong-answer re-practice. */
-            boolean wrongReview
+            /** BASIC / MEDIUM / COMPLEX */
+            String difficulty,
+            int points,
+            String source
     ) {
     }
 
-    /** How many questions each section offers and where the boss pool came from. */
-    public record PoolDto(
-            int practiceCount,
-            int bossCount,
-            String bossSource,
-            boolean aiConfigured,
-            boolean generationNeeded
+    public record PaperDetailResponse(
+            PaperSummaryDto paper,
+            PaperTopicDto topic,
+            List<PaperExerciseDto> exercises,
+            boolean aiConfigured
+    ) {
+    }
+
+    /** One answer in a paper submission. */
+    public record AttemptAnswer(
+            @NotBlank @Size(max = 80) String exerciseId,
+            @NotBlank @Size(max = 2000) String answer
+    ) {
+    }
+
+    public record AttemptsRequest(
+            @NotEmpty @Size(max = 50) List<@Valid AttemptAnswer> answers
+    ) {
+    }
+
+    public record ExerciseResult(
+            String exerciseId,
+            String prompt,
+            boolean correct,
+            String yourAnswer,
+            String correctAnswer,
+            String explanation,
+            Map<String, String> optionNotes,
+            int points,
+            int awardedPoints
+    ) {
+    }
+
+    public record PaperAttemptsResponse(
+            Long paperId,
+            int total,
+            int correct,
+            double paperScore,
+            double bestScore,
+            double mastery,
+            int requiredScore,
+            boolean passed,
+            String status,
+            /** All three papers have reached the pass line. */
+            boolean allPapersPassed,
+            /** Next tier paper when this one passed; null for the final paper. */
+            Long nextPaperId,
+            String nextPaperTitle,
+            boolean unlockedNext,
+            String nextSlug,
+            List<ExerciseResult> results
+    ) {
+    }
+
+    public record PaperGenerateResponse(
+            String provider,
+            String model,
+            String promptVersion,
+            int added,
+            int questionCount,
+            int targetQuestionCount,
+            String status
     ) {
     }
 
@@ -131,6 +229,7 @@ public final class GrammarDtos {
             long attempts,
             long correct,
             Instant lastPracticedAt,
+            /** Best score across the three papers (max paper score ever). */
             Double bossScore,
             List<WrongAnswerDto> recentWrong
     ) {
@@ -140,65 +239,17 @@ public final class GrammarDtos {
             TopicDto topic,
             String contentMd,
             List<ExampleDto> examples,
-            List<ExerciseDto> practice,
-            List<ExerciseDto> boss,
-            PoolDto pool,
-            HistoryDto history,
-            /** Proficiency signal: mastered, or every practice-pool question has been
-             *  answered correctly at least once — the fixed practice set adds little,
-             *  so the UI should take the user straight to the boss. */
-            boolean recommendBoss
+            HistoryDto history
     ) {
     }
 
-    public record AttemptAnswer(
-            @NotBlank @Size(max = 80) String exerciseId,
-            @NotBlank @Size(max = 2000) String answer
+    /** Manual lesson authoring for user-created (and locally edited seed) knowledge points. */
+    public record LessonUpdateRequest(
+            @NotBlank @Size(max = 20000) String contentMd,
+            List<ExampleDto> examples
     ) {
     }
 
-    public record AttemptsRequest(
-            /** PRACTICE or BOSS; blank keeps the legacy practice behaviour. */
-            @Size(max = 10) String mode,
-            @NotEmpty @Size(max = 50) List<@Valid AttemptAnswer> answers
-    ) {
-    }
-
-    public record ExerciseResult(
-            String exerciseId,
-            String prompt,
-            boolean correct,
-            String yourAnswer,
-            String correctAnswer,
-            String explanation,
-            Map<String, String> optionNotes
-    ) {
-    }
-
-    public record AttemptsResponse(
-            String mode,
-            int total,
-            int correct,
-            double score,
-            double mastery,
-            double bossScore,
-            int requiredScore,
-            boolean passed,
-            String status,
-            boolean unlockedNext,
-            String nextSlug,
-            List<ExerciseResult> results
-    ) {
-    }
-
-    public record GenerateResponse(
-            String provider,
-            String model,
-            String promptVersion,
-            int practiceAdded,
-            int bossAdded,
-            boolean practiceReady,
-            boolean bossReady
-    ) {
+    public record ResetQuestionsResponse(int deleted) {
     }
 }

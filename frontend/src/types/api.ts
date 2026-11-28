@@ -59,11 +59,6 @@ export interface GrammarTopic {
   source?: string
 }
 
-export interface BossDrawResponse {
-  exercises: GrammarExercise[]
-  bossSource: 'AI' | 'SEED'
-}
-
 export interface GrammarWorld {
   name: string
   order: number
@@ -120,6 +115,16 @@ export interface TopicCreateRequest {
   contentMd?: string
 }
 
+/** 编辑已有知识点的讲义 */
+export interface LessonUpdateRequest {
+  contentMd: string
+  examples?: GrammarExample[]
+}
+
+export interface ResetQuestionsResponse {
+  deleted: number
+}
+
 export interface GrammarExample {
   sentence: string
   translation: string
@@ -133,17 +138,13 @@ export interface GrammarExercise {
   options: string[]
   skill?: 'recognize' | 'form' | 'use' | null
   level?: number | null
+  /** BASIC / MEDIUM / COMPLEX on paper items. */
+  difficulty?: string | null
+  /** This item's share of the 100-point paper. */
+  points?: number
   source: 'SEED' | 'AI'
-  /** Boss paper only: previously answered wrong, pulled back for re-practice. */
+  /** Previously answered wrong, pulled back for re-practice. */
   wrongReview?: boolean
-}
-
-export interface GrammarPool {
-  practiceCount: number
-  bossCount: number
-  bossSource: 'AI' | 'SEED'
-  aiConfigured: boolean
-  generationNeeded: boolean
 }
 
 export interface GrammarWrongAnswer {
@@ -157,6 +158,7 @@ export interface GrammarHistory {
   attempts: number
   correct: number
   lastPracticedAt?: string | null
+  /** Best score across the three papers. */
   bossScore?: number | null
   recentWrong: GrammarWrongAnswer[]
 }
@@ -165,13 +167,67 @@ export interface GrammarLesson {
   topic: GrammarTopic
   contentMd: string
   examples: GrammarExample[]
-  practice: GrammarExercise[]
-  boss: GrammarExercise[]
-  pool: GrammarPool
   history: GrammarHistory
-  /** Proficiency signal: mastered, or the practice pool is fully answered correctly —
-   *  the UI should take the user straight to the boss instead of the fixed practice set. */
-  recommendBoss: boolean
+}
+
+export interface PaperTopic {
+  id: number
+  slug: string
+  title: string
+  cefrLevel: string
+  summary: string
+  status: GrammarTopic['status']
+  mastery: number
+}
+
+export interface DifficultyTag {
+  id: number
+  name: string
+  code: string | null
+}
+
+/** One persisted paper in the staged challenge list. */
+export interface PaperSummary {
+  id: number
+  tier: number
+  title: string
+  difficultyTag: DifficultyTag | null
+  totalPoints: number
+  questionCount: number
+  targetQuestionCount: number
+  basicCount: number
+  mediumCount: number
+  complexCount: number
+  hardWordCount: number
+  status: 'PENDING' | 'PARTIAL' | 'READY'
+  source: 'AI' | 'SEED'
+  bestScore: number | null
+  passed: boolean
+  unlocked: boolean
+  lockedReason: string | null
+}
+
+export interface PaperListResponse {
+  topic: PaperTopic
+  papers: PaperSummary[]
+  aiConfigured: boolean
+}
+
+export interface PaperDetail {
+  paper: PaperSummary
+  topic: PaperTopic
+  exercises: GrammarExercise[]
+  aiConfigured: boolean
+}
+
+export interface PaperGenerateResponse {
+  provider: string | null
+  model: string | null
+  promptVersion: string | null
+  added: number
+  questionCount: number
+  targetQuestionCount: number
+  status: PaperSummary['status']
 }
 
 export interface AttemptResult {
@@ -182,31 +238,26 @@ export interface AttemptResult {
   correctAnswer: string
   explanation: string
   optionNotes: Record<string, string>
+  points: number
+  awardedPoints: number
 }
 
-export interface AttemptsResponse {
-  mode: 'PRACTICE' | 'BOSS'
+export interface PaperAttemptsResponse {
+  paperId: number
   total: number
   correct: number
-  score: number
+  paperScore: number
+  bestScore: number
   mastery: number
-  bossScore: number
   requiredScore: number
   passed: boolean
   status: string
+  allPapersPassed: boolean
+  nextPaperId: number | null
+  nextPaperTitle: string | null
   unlockedNext: boolean
   nextSlug: string | null
   results: AttemptResult[]
-}
-
-export interface GrammarGenerateResponse {
-  provider: string
-  model: string
-  promptVersion: string
-  practiceAdded: number
-  bossAdded: number
-  practiceReady: boolean
-  bossReady: boolean
 }
 
 export interface VocabCard {
@@ -269,9 +320,14 @@ export interface VocabularyAddRequest {
 export interface ReadingTag {
   id: number
   name: string
+  /** DOC_TYPE / PAPER_DIFFICULTY */
+  group: 'DOC_TYPE' | 'PAPER_DIFFICULTY'
+  /** BASIC / MEDIUM / CHALLENGE for seeded paper tags. */
+  code: string | null
   sortOrder: number
   enabled: boolean
   articleCount: number
+  paperCount: number
 }
 
 export interface ReadingArticleSummary {

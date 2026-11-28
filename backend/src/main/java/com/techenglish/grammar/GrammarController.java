@@ -4,9 +4,11 @@ import com.techenglish.identity.AuthUser;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,25 +31,30 @@ public class GrammarController {
         return grammarService.lesson(user.id(), slug);
     }
 
-    @PostMapping("/topics/{slug}/attempts")
-    public GrammarDtos.AttemptsResponse submit(@AuthenticationPrincipal AuthUser user,
-                                               @PathVariable String slug,
-                                               @Valid @RequestBody GrammarDtos.AttemptsRequest request) {
-        return grammarService.submit(user.id(), slug, request);
+    @GetMapping("/topics/{slug}/papers")
+    public GrammarDtos.PaperListResponse papers(@AuthenticationPrincipal AuthUser user,
+                                                @PathVariable String slug) {
+        return grammarService.papers(user.id(), slug);
     }
 
-    /** Lazily generates and caches extra practice + boss questions for one topic. */
-    @PostMapping("/topics/{slug}/generate")
-    public GrammarDtos.GenerateResponse generate(@AuthenticationPrincipal AuthUser user,
-                                                 @PathVariable String slug) {
-        return grammarService.generateExercises(user.id(), slug);
+    @GetMapping("/papers/{paperId}")
+    public GrammarDtos.PaperDetailResponse paper(@AuthenticationPrincipal AuthUser user,
+                                                 @PathVariable Long paperId) {
+        return grammarService.paper(user.id(), paperId);
     }
 
-    /** Draws a new boss paper for a retake without reloading the whole lesson. */
-    @GetMapping("/topics/{slug}/boss")
-    public GrammarDtos.BossDrawResponse bossDraw(@AuthenticationPrincipal AuthUser user,
-                                                 @PathVariable String slug) {
-        return grammarService.drawBoss(user.id(), slug);
+    /** Fills one batch of a not-yet-ready paper; a READY paper is returned unchanged. */
+    @PostMapping("/papers/{paperId}/generate")
+    public GrammarDtos.PaperGenerateResponse generate(@AuthenticationPrincipal AuthUser user,
+                                                      @PathVariable Long paperId) {
+        return grammarService.generatePaper(user.id(), paperId);
+    }
+
+    @PostMapping("/papers/{paperId}/attempts")
+    public GrammarDtos.PaperAttemptsResponse submit(@AuthenticationPrincipal AuthUser user,
+                                                    @PathVariable Long paperId,
+                                                    @Valid @RequestBody GrammarDtos.AttemptsRequest request) {
+        return grammarService.submitPaper(user.id(), paperId, request);
     }
 
     /** Knowledge tree (nodes + prerequisite edges + mastery) for the tree visualisation. */
@@ -61,5 +68,20 @@ public class GrammarController {
     public GrammarDtos.TreeNodeDto createTopic(@AuthenticationPrincipal AuthUser user,
                                                @Valid @RequestBody GrammarDtos.TopicCreateRequest request) {
         return grammarService.createTopic(user.id(), request);
+    }
+
+    /** Replaces the lesson body of a knowledge point (custom node authoring / local edits). */
+    @PutMapping("/topics/{slug}/lesson")
+    public void updateLesson(@AuthenticationPrincipal AuthUser user,
+                             @PathVariable String slug,
+                             @Valid @RequestBody GrammarDtos.LessonUpdateRequest request) {
+        grammarService.updateLesson(user.id(), slug, request);
+    }
+
+    /** Soft-deletes the AI question pool of one topic so it can be regenerated. */
+    @DeleteMapping("/topics/{slug}/questions")
+    public GrammarDtos.ResetQuestionsResponse resetQuestions(@AuthenticationPrincipal AuthUser user,
+                                                             @PathVariable String slug) {
+        return grammarService.resetAiQuestions(user.id(), slug);
     }
 }

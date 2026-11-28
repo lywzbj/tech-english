@@ -23,9 +23,10 @@ class PromptRegistryTest {
     @Test
     void everyRegisteredPurposeLoadsAndRendersCompletely() {
         // Covers explain, grammar-explain, writing-review, question-gen,
-        // exercise-gen, ability-assess and preview: the system prompt must be
-        // non-blank and carry the shared teacher persona, and the user template
-        // must render to completion when every known placeholder variable is given.
+        // exercise-gen (v3 paper slots), ability-assess and preview: the system
+        // prompt must be non-blank and carry the shared teacher persona, and the
+        // user template must render to completion when every known placeholder
+        // variable is given.
         Map<String, String> allVars = Map.ofEntries(
                 Map.entry("mode", "sentence"), Map.entry("text", "sample text"),
                 Map.entry("context", "sample context"), Map.entry("point", "虚拟语气"),
@@ -38,6 +39,8 @@ class PromptRegistryTest {
                 Map.entry("word", "buffer"), Map.entry("guess", "缓冲"),
                 Map.entry("processed", "latency"), Map.entry("items", "[]"),
                 Map.entry("techStack", "Java, backend APIs"), Map.entry("difficulty", "B1"),
+                Map.entry("tier", "BASIC"), Map.entry("slots", "[]"),
+                Map.entry("hardWords", "0-4"),
                 Map.entry("sectionTitle", "How caching works"),
                 Map.entry("sectionContent", "Caching keeps hot objects in memory."));
 
@@ -54,8 +57,8 @@ class PromptRegistryTest {
             assertThat(registry.versionLabel(purpose))
                     .as("version label of " + purpose)
                     .isEqualTo(purpose + "-v"
-                            + (java.util.List.of("explain", "question-gen", "exercise-gen")
-                                    .contains(purpose) ? "2" : "1"));
+                            + (java.util.List.of("explain", "question-gen").contains(purpose) ? "2"
+                            : "exercise-gen".equals(purpose) ? "3" : "1"));
             assertThat(registry.render(purpose, allVars))
                     .as("rendered user prompt of " + purpose)
                     .doesNotContain("{{");

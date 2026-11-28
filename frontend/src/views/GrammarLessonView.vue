@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Right } from '@element-plus/icons-vue'
 import { grammarApi } from '@/api'
 import { renderMarkdown } from '@/utils/markdown'
@@ -17,9 +18,6 @@ const error = ref('')
 
 const lessonHtml = computed(() => renderMarkdown(lesson.value?.contentMd ?? ''))
 const masteredNode = computed(() => lesson.value?.topic.status === 'MASTERED')
-// Proficiency signal from the server: practice pool consumed — the practice page
-// will skip straight to the boss paper (wrong answers first).
-const recommendBoss = computed(() => Boolean(lesson.value?.recommendBoss))
 
 const accuracy = computed(() => {
   const history = lesson.value?.history
@@ -59,6 +57,60 @@ async function load(slug: string) {
 function goPractice() {
   if (lesson.value) {
     router.push(`/grammar/${lesson.value.topic.slug}/practice`)
+  }
+}
+
+// 自定义知识点 / 本地修订：占位讲义必须先补内容，AI 出题才有依据。
+const editVisible = ref(false)
+const editContent = ref('')
+const savingLesson = ref(false)
+const resettingQuestions = ref(false)
+
+function openEditLesson() {
+  if (!lesson.value) return
+  editContent.value = lesson.value.contentMd
+  editVisible.value = true
+}
+
+async function saveLesson() {
+  if (!lesson.value) return
+  if (!editContent.value.trim()) {
+    ElMessage.warning('讲义内容不能为空')
+    return
+  }
+  savingLesson.value = true
+  try {
+    await grammarApi.updateLesson(lesson.value.topic.slug, { contentMd: editContent.value })
+    editVisible.value = false
+    ElMessage.success('讲义已保存；已生成的试卷保持固定，未生成的试卷会按新讲义组卷')
+    await load(lesson.value.topic.slug)
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存讲义失败'))
+  } finally {
+    savingLesson.value = false
+  }
+}
+
+async function resetQuestions() {
+  if (!lesson.value) return
+  try {
+    await ElMessageBox.confirm(
+      '只清理还没有进入任何试卷的 AI 题目；已生成试卷的题目会固定保留，做题记录也不受影响。',
+      '清理未入卷 AI 题',
+      { type: 'warning', confirmButtonText: '清理', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  resettingQuestions.value = true
+  try {
+    const result = await grammarApi.resetQuestions(lesson.value.topic.slug)
+    ElMessage.success(result.deleted ? `已清理 ${result.deleted} 道未入卷 AI 题` : '没有需要清理的 AI 题')
+    await load(lesson.value.topic.slug)
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '重置题库失败'))
+  } finally {
+    resettingQuestions.value = false
   }
 }
 
@@ -109,15 +161,13 @@ watch(
               {{
                 masteredNode
                   ? '复习模式：成绩只升不降'
-                  : recommendBoss
-                    ? '练习池已刷完：进页后直接挑战 Boss，错题优先'
-                    : `Boss ${PASS_SCORE} 分通过即掌握，并解锁下一关`
+                  : `三张试卷逐档提升，每卷 ${PASS_SCORE} 分通过并解锁下一卷`
               }}
             </div>
           </div>
           <el-button type="primary" size="large" class="cta-button" @click="goPractice">
-            开始做题
-            <span class="cta-count">{{ lesson.practice.length }} 练习 · {{ lesson.boss.length }} Boss</span>
+            进入闯关
+            <span class="cta-count">3 张试卷</span>
             <el-icon class="el-icon--right"><Right /></el-icon>
           </el-button>
           <button
@@ -128,6 +178,17 @@ watch(
           >
             最近错题 {{ lesson.history.recentWrong.length }} 道 →
           </button>
+          <div class="lesson-tools">
+            <el-button plain size="small" @click="openEditLesson">编辑讲义</el-button>
+            <el-button
+              plain
+              size="small"
+              :loading="resettingQuestions"
+              @click="resetQuestions"
+            >
+              重置 AI 题库
+            </el-button>
+          </div>
         </div>
       </header>
 
@@ -142,11 +203,11 @@ watch(
             <strong>{{ accuracy }}%</strong>
           </div>
           <div class="status-tile" v-if="lesson.history.bossScore != null">
-            <span>Boss 最高</span>
+            <span>最好成绩</span>
             <strong>{{ lesson.history.bossScore }}</strong>
           </div>
           <div class="status-tile" v-if="lastPracticedText">
-            <span>最近练习</span>
+            <span>最近做题</span>
             <strong>{{ lastPracticedText }}</strong>
           </div>
           <div class="status-tile" v-if="nextReviewText">
@@ -154,7 +215,7 @@ watch(
             <strong>{{ nextReviewText }}</strong>
           </div>
         </template>
-        <p v-else class="status-empty">还没有做题记录，读完讲义后点右上角「开始做题」。</p>
+        <p v-else class="status-empty">还没有做题记录，读完讲义后点右上角「进入闯关」。</p>
       </section>
 
       <div class="lesson-layout">
@@ -178,6 +239,24 @@ watch(
 
         </aside>
       </div>
+
+      <el-dialog v-model="editVisible" title="编辑讲义" width="720px">
+        <p class="edit-hint">
+          支持 Markdown。保存后已有 AI 题目不会自动更新；如需按新讲义重出题，请重置 AI 题库。
+        </p>
+        <el-input
+          v-model="editContent"
+          type="textarea"
+          :rows="16"
+          placeholder="## 核心规则&#10;&#10;写下规则要点、例句和常见错误……"
+        />
+        <template #footer>
+          <el-button @click="editVisible = false">取消</el-button>
+          <el-button type="primary" :loading="savingLesson" @click="saveLesson">
+            保存讲义
+          </el-button>
+        </template>
+      </el-dialog>
     </template>
   </div>
 </template>
@@ -424,6 +503,18 @@ watch(
 
 .wrong-entry:hover {
   color: var(--rose);
+}
+
+.lesson-tools {
+  display: flex;
+  gap: 8px;
+}
+
+.edit-hint {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 @media (min-width: 1001px) {

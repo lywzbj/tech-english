@@ -258,7 +258,10 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [response, tagResponse] = await Promise.all([readingApi.list(), readingApi.tags()])
+    const [response, tagResponse] = await Promise.all([
+      readingApi.list(),
+      readingApi.tags('DOC_TYPE'),
+    ])
     articles.value = response.articles
     tags.value = tagResponse
     listTotal.value = response.total

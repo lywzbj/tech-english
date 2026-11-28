@@ -2,17 +2,19 @@ import { http } from './http'
 import type {
   AiExplainResponse,
   AiStatus,
-  AttemptsResponse,
   AuthResponse,
-  BossDrawResponse,
   Dashboard,
   DueVocabResponse,
   GrammarLesson,
   GrammarPath,
-  GrammarGenerateResponse,
   GrammarTree,
   GrammarTreeNode,
+  LessonUpdateRequest,
   MeResponse,
+  PaperAttemptsResponse,
+  PaperDetail,
+  PaperGenerateResponse,
+  PaperListResponse,
   PreviewContent,
   PreviewGenerateResponse,
   PreviewGrammar,
@@ -24,6 +26,7 @@ import type {
   QuizSubmitResponse,
   ReadingArticleDetail,
   ReadingCompleteResponse,
+  ResetQuestionsResponse,
   ReadingListResponse,
   ReadingTag,
   ReviewResponse,
@@ -61,23 +64,35 @@ export const grammarApi = {
   path: () => http.get<GrammarPath>('/grammar/path').then((r) => r.data),
   lesson: (slug: string) =>
     http.get<GrammarLesson>(`/grammar/topics/${encodeURIComponent(slug)}`).then((r) => r.data),
-  generate: (slug: string) =>
+  papers: (slug: string) =>
     http
-      .post<GrammarGenerateResponse>(`/grammar/topics/${encodeURIComponent(slug)}/generate`, null, {
+      .get<PaperListResponse>(`/grammar/topics/${encodeURIComponent(slug)}/papers`)
+      .then((r) => r.data),
+  paper: (paperId: number) =>
+    http.get<PaperDetail>(`/grammar/papers/${paperId}`).then((r) => r.data),
+  generatePaper: (paperId: number) =>
+    http
+      .post<PaperGenerateResponse>(`/grammar/papers/${paperId}/generate`, null, {
         timeout: 120_000,
       })
       .then((r) => r.data),
-  submit: (slug: string, mode: 'PRACTICE' | 'BOSS', answers: { exerciseId: string; answer: string }[]) =>
+  submitPaper: (paperId: number, answers: { exerciseId: string; answer: string }[]) =>
     http
-      .post<AttemptsResponse>(`/grammar/topics/${encodeURIComponent(slug)}/attempts`, { mode, answers })
-      .then((r) => r.data),
-  bossDraw: (slug: string) =>
-    http
-      .get<BossDrawResponse>(`/grammar/topics/${encodeURIComponent(slug)}/boss`)
+      .post<PaperAttemptsResponse>(`/grammar/papers/${paperId}/attempts`, { answers }, {
+        timeout: 120_000,
+      })
       .then((r) => r.data),
   tree: () => http.get<GrammarTree>('/grammar/tree').then((r) => r.data),
   createTopic: (body: TopicCreateRequest) =>
     http.post<GrammarTreeNode>('/grammar/topics', body).then((r) => r.data),
+  updateLesson: (slug: string, body: LessonUpdateRequest) =>
+    http
+      .put(`/grammar/topics/${encodeURIComponent(slug)}/lesson`, body)
+      .then(() => undefined),
+  resetQuestions: (slug: string) =>
+    http
+      .delete<ResetQuestionsResponse>(`/grammar/topics/${encodeURIComponent(slug)}/questions`)
+      .then((r) => r.data),
 }
 
 export const vocabularyApi = {
@@ -148,10 +163,11 @@ export const readingApi = {
     http.get<QuizListResponse>(`/reading/articles/${id}/quiz`).then((r) => r.data),
   quizSubmit: (setId: number, body: { answers: { questionId: number; answer: string }[] }) =>
     http.post<QuizSubmitResponse>(`/reading/quiz/sets/${setId}/submit`, body).then((r) => r.data),
-  tags: () => http.get<ReadingTag[]>('/reading/tags').then((r) => r.data),
-  createTag: (body: { name: string; sortOrder?: number }) =>
+  tags: (group?: ReadingTag['group']) =>
+    http.get<ReadingTag[]>('/reading/tags', { params: group ? { group } : undefined }).then((r) => r.data),
+  createTag: (body: { name: string; group?: ReadingTag['group']; sortOrder?: number }) =>
     http.post<ReadingTag>('/reading/tags', body).then((r) => r.data),
-  updateTag: (id: number, body: { name: string; sortOrder?: number }) =>
+  updateTag: (id: number, body: { name: string; group?: ReadingTag['group']; sortOrder?: number }) =>
     http.put<ReadingTag>(`/reading/tags/${id}`, body).then((r) => r.data),
   setTagStatus: (id: number, enabled: boolean) =>
     http.put<ReadingTag>(`/reading/tags/${id}/status`, { enabled }).then((r) => r.data),

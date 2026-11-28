@@ -6,6 +6,10 @@ import java.util.List;
 
 public interface QuestionRepository extends JpaRepository<Question, Long> {
 
+    /** Hydrates wrong-answer history rows that have rotated out of the current pools. */
+    List<Question> findByDomainAndDeletedAndQuestionKeyIn(String domain, Integer deleted,
+                                                          List<String> questionKeys);
+
     /** Grammar pools for one topic; insertion order keeps seed questions ahead of AI rows. */
     List<Question> findByDomainAndTopicIdAndDeletedOrderByIdAsc(String domain, Long topicId, Integer deleted);
 

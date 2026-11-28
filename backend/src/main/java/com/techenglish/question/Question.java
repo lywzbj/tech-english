@@ -57,7 +57,7 @@ public class Question extends BaseEntity {
     @Column(name = "question_type", nullable = false, length = 20)
     private String type;
 
-    /** PRACTICE | BOSS — grammar only; null for reading. */
+    /** PRACTICE | BOSS | PAPER — grammar only; null for reading. */
     @Column(length = 10)
     private String pool;
 

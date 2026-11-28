@@ -37,7 +37,10 @@ const initials = computed(() => auth.displayName.slice(0, 1).toUpperCase())
 const target = computed(() => auth.profile?.targetBand?.toFixed(1) ?? '—')
 
 function active(name: string) {
-  if (name === 'grammar') return route.name === 'grammar' || route.name === 'grammar-lesson'
+  if (name === 'grammar') {
+    return ['grammar', 'grammar-lesson', 'grammar-practice', 'grammar-paper', 'grammar-wrong']
+      .includes(String(route.name))
+  }
   if (name === 'reading') return route.name === 'reading' || route.name === 'reading-detail'
   return route.name === name
 }

@@ -74,7 +74,13 @@ const router = createRouter({
           path: 'grammar/:slug/practice',
           name: 'grammar-practice',
           component: () => import('@/views/GrammarPracticeView.vue'),
-          meta: { title: '语法练习' },
+          meta: { title: '语法闯关' },
+        },
+        {
+          path: 'grammar/:slug/practice/:paperId',
+          name: 'grammar-paper',
+          component: () => import('@/views/GrammarPaperView.vue'),
+          meta: { title: '闯关试卷' },
         },
         {
           path: 'grammar/:slug/wrong',

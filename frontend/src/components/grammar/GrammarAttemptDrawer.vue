@@ -2,7 +2,7 @@
 import ContentDrawer from '@/components/common/ContentDrawer.vue'
 import type { AttemptResult, GrammarExercise } from '@/types/api'
 
-/** One paper shown in the map: practice set or boss paper. */
+/** The challenge paper shown in the map. */
 interface AttemptSection {
   key: string
   label: string
@@ -14,7 +14,7 @@ interface AttemptSection {
 const props = defineProps<{
   modelValue: boolean
   sections: AttemptSection[]
-  /** Exercise currently shown in the main practice area. */
+  /** Exercise currently shown in the main question area. */
   activeExerciseId?: string
 }>()
 

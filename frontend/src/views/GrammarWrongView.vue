@@ -62,14 +62,14 @@ watch(
         </div>
         <h1>最近错题</h1>
         <p v-if="lesson.history.lastPracticedAt">
-          最近练习：{{ new Date(lesson.history.lastPracticedAt).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' }) }}
+          最近做题：{{ new Date(lesson.history.lastPracticedAt).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' }) }}
           · 正确率 {{ lesson.history.attempts ? Math.round((lesson.history.correct / lesson.history.attempts) * 100) : 0 }}%
         </p>
       </header>
 
       <div v-if="!lesson.history.recentWrong.length" class="card empty">
         <strong>还没有错题记录</strong>
-        <p>做过的练习里答错的题会保留在这里，方便回看。</p>
+        <p>做过的题里答错的会保留在这里，方便回看。</p>
         <el-button @click="router.push(`/grammar/${lesson.topic.slug}/practice`)">去做题</el-button>
       </div>
 

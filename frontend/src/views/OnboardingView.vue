@@ -95,7 +95,7 @@ async function submit() {
         <div class="principles">
           <div>
             <span>01</span>
-            <p><strong>语法不是刷完就好</strong> 每个节点有掌握度和 Boss 测验，前置不达标不会解锁下一关。</p>
+            <p><strong>语法不是刷完就好</strong> 每个节点有掌握度和闯关测验，前置不达标不会解锁下一关。</p>
           </div>
           <div>
             <span>02</span>

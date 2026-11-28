@@ -1,5 +1,7 @@
 package com.techenglish.ai;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.techenglish.common.ApiException;
 import org.slf4j.Logger;
@@ -48,20 +50,13 @@ public class AiGateway {
         this.properties = properties;
         this.aiChatClient = aiChatClient;
         this.promptRegistry = promptRegistry;
-        this.outputConverter = new TolerantConverter<>(
-                new BeanOutputConverter<>(AiDtos.ExplainPayload.class, objectMapper));
-        this.previewConverter = new TolerantConverter<>(
-                new BeanOutputConverter<>(PreviewDtos.PreviewPayload.class, objectMapper));
-        this.judgeConverter = new TolerantConverter<>(
-                new BeanOutputConverter<>(AiDtos.JudgeGuessPayload.class, objectMapper));
-        this.scanConverter = new TolerantConverter<>(
-                new BeanOutputConverter<>(AiDtos.VocabScanPayload.class, objectMapper));
-        this.questionGenConverter = new TolerantConverter<>(
-                new BeanOutputConverter<>(QuizDtos.QuestionGenPayload.class, objectMapper));
-        this.exerciseGenConverter = new TolerantConverter<>(
-                new BeanOutputConverter<>(GrammarGenDtos.ExerciseGenPayload.class, objectMapper));
-        this.exerciseJudgeConverter = new TolerantConverter<>(
-                new BeanOutputConverter<>(GrammarGenDtos.JudgePayload.class, objectMapper));
+        this.outputConverter = tolerant(AiDtos.ExplainPayload.class, objectMapper);
+        this.previewConverter = tolerant(PreviewDtos.PreviewPayload.class, objectMapper);
+        this.judgeConverter = tolerant(AiDtos.JudgeGuessPayload.class, objectMapper);
+        this.scanConverter = tolerant(AiDtos.VocabScanPayload.class, objectMapper);
+        this.questionGenConverter = tolerant(QuizDtos.QuestionGenPayload.class, objectMapper);
+        this.exerciseGenConverter = tolerant(GrammarGenDtos.ExerciseGenPayload.class, objectMapper);
+        this.exerciseJudgeConverter = tolerant(GrammarGenDtos.JudgePayload.class, objectMapper);
         this.aiCallLogRepository = aiCallLogRepository;
     }
 
@@ -249,10 +244,10 @@ public class AiGateway {
     }
 
     /**
-     * Generates a mixed practice + boss pool for one grammar topic. Like the
-     * reading quiz generator, a half-parsed payload is a hard error: the grammar
-     * service validates every item (4 options, answer matches an option, notes
-     * aligned) before persisting anything.
+     * Generates one batch of items for a fixed grammar paper. Like the reading
+     * quiz generator, a half-parsed payload is a hard error: the grammar service
+     * validates every item (type/level slot, 4 options, answer matches an option,
+     * notes aligned, hard words present) before persisting anything.
      */
     public GrammarGenDtos.ExerciseGenResponse generateGrammarExercises(Long userId, Map<String, String> vars) {
         GrammarGenDtos.ExerciseGenPayload payload = callStructured(PURPOSE_EXERCISE_GEN, userId, vars,
@@ -450,12 +445,20 @@ public class AiGateway {
      * Spring AI still returns the ChatResponse, so the gateway can inspect the raw
      * text and finish reason and degrade gracefully when the output was truncated.
      */
+    private static <T> StructuredOutputConverter<T> tolerant(Class<T> type, ObjectMapper objectMapper) {
+        return new TolerantConverter<>(new BeanOutputConverter<>(type, objectMapper), objectMapper, type);
+    }
+
     private static final class TolerantConverter<T> implements StructuredOutputConverter<T> {
 
         private final BeanOutputConverter<T> delegate;
+        private final ObjectMapper objectMapper;
+        private final Class<T> type;
 
-        private TolerantConverter(BeanOutputConverter<T> delegate) {
+        private TolerantConverter(BeanOutputConverter<T> delegate, ObjectMapper objectMapper, Class<T> type) {
             this.delegate = delegate;
+            this.objectMapper = objectMapper;
+            this.type = type;
         }
 
         @Override
@@ -463,13 +466,37 @@ public class AiGateway {
             return delegate.getFormat();
         }
 
+        /**
+         * Parses through a JSON tree instead of binding the raw text directly.
+         * Real models sometimes repeat a top-level key (for example emitting
+         * {@code options} both before and after {@code optionNotes}); the target
+         * DTOs are immutable records, so Jackson's direct binding fails on the
+         * duplicate, while the tree keeps the last value and then binds cleanly.
+         * Fenced or chatty responses are trimmed to the outermost JSON object,
+         * which mirrors {@link BeanOutputConverter}'s default text cleaner.
+         */
         @Override
         public T convert(String source) {
             try {
-                return delegate.convert(source);
-            } catch (RuntimeException ex) {
+                JsonNode tree = objectMapper.readTree(extractJson(source));
+                if (tree == null || tree.isMissingNode()) {
+                    return null;
+                }
+                return objectMapper.treeToValue(tree, type);
+            } catch (JsonProcessingException | RuntimeException ex) {
+                log.warn("AI structured output parse failed: {}", ex.getMessage());
                 return null;
             }
+        }
+
+        private static String extractJson(String source) {
+            if (source == null) {
+                return "";
+            }
+            String text = source.trim();
+            int start = text.indexOf('{');
+            int end = text.lastIndexOf('}');
+            return start >= 0 && end > start ? text.substring(start, end + 1) : text;
         }
     }
 }

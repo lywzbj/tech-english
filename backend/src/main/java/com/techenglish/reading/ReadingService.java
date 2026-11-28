@@ -3,6 +3,7 @@ package com.techenglish.reading;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.techenglish.common.ApiException;
+import com.techenglish.paper.PaperRepository;
 import com.techenglish.plan.LearningEventService;
 import com.techenglish.question.Question;
 import com.techenglish.question.QuestionAttempt;
@@ -28,6 +29,7 @@ public class ReadingService {
 
     private final ReadingArticleRepository articleRepository;
     private final ReadingTagRepository tagRepository;
+    private final PaperRepository paperRepository;
     private final QuestionRepository questionRepository;
     private final QuestionAttemptRepository attemptRepository;
     private final ReadingSessionRepository sessionRepository;
@@ -239,8 +241,11 @@ public class ReadingService {
     }
 
     @Transactional(readOnly = true)
-    public List<ReadingDtos.TagDto> listTags() {
-        return tagRepository.findByDeletedOrderBySortOrderAscIdAsc(0).stream()
+    public List<ReadingDtos.TagDto> listTags(String group) {
+        List<ReadingTag> tags = group == null || group.isBlank()
+                ? tagRepository.findByDeletedOrderByTagGroupAscSortOrderAscIdAsc(0)
+                : tagRepository.findByDeletedAndTagGroupOrderBySortOrderAscIdAsc(0, tagGroup(group).name());
+        return tags.stream()
                 .map(this::toTagDto)
                 .toList();
     }
@@ -251,9 +256,11 @@ public class ReadingService {
         if (tagRepository.findByNameAndDeleted(name, 0).isPresent()) {
             throw ApiException.badRequest("TAG_NAME_EXISTS", "标签名称已存在");
         }
+        TagGroup group = tagGroup(request.group());
         ReadingTag tag = new ReadingTag();
         tag.setName(name);
-        tag.setSortOrder(request.sortOrder() != null ? request.sortOrder() : nextTagSortOrder());
+        tag.setTagGroup(group.name());
+        tag.setSortOrder(request.sortOrder() != null ? request.sortOrder() : nextTagSortOrder(group));
         tag = tagRepository.save(tag);
         return toTagDto(tag);
     }
@@ -289,20 +296,48 @@ public class ReadingService {
                 .orElseThrow(() -> ApiException.notFound("TAG_NOT_FOUND", "标签不存在"));
     }
 
-    private int nextTagSortOrder() {
-        return tagRepository.findByDeletedOrderBySortOrderAscIdAsc(0).stream()
+    private int nextTagSortOrder(TagGroup group) {
+        return tagRepository.findByDeletedAndTagGroupOrderBySortOrderAscIdAsc(0, group.name()).stream()
                 .mapToInt(ReadingTag::getSortOrder)
                 .max()
                 .orElse(0) + 10;
     }
 
+    private TagGroup tagGroup(String value) {
+        if (value == null || value.isBlank()) {
+            return TagGroup.DOC_TYPE;
+        }
+        try {
+            return TagGroup.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.badRequest("INVALID_TAG_GROUP", "标签分组不正确");
+        }
+    }
+
+    private TagGroup groupOf(ReadingTag tag) {
+        try {
+            return TagGroup.valueOf(tag.getTagGroup() == null
+                    ? TagGroup.DOC_TYPE.name() : tag.getTagGroup());
+        } catch (IllegalArgumentException ex) {
+            return TagGroup.DOC_TYPE;
+        }
+    }
+
     private ReadingDtos.TagDto toTagDto(ReadingTag tag) {
+        TagGroup group = groupOf(tag);
+        long articleCount = group == TagGroup.DOC_TYPE
+                ? articleRepository.countByTagId(tag.getId()) : 0;
+        long paperCount = group == TagGroup.PAPER_DIFFICULTY
+                ? paperRepository.countByDifficultyTagIdAndDeleted(tag.getId(), 0) : 0;
         return new ReadingDtos.TagDto(
                 tag.getId(),
                 tag.getName(),
+                group.name(),
+                tag.getTagCode(),
                 tag.getSortOrder(),
                 tag.getEnableStatus() == 0,
-                articleRepository.countByTagId(tag.getId())
+                articleCount,
+                paperCount
         );
     }
 

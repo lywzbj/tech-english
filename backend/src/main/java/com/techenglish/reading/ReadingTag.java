@@ -11,9 +11,10 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * User-manageable document-type tag shown on reading articles (雅思学术 / 技术文档 / ...).
- * A tag may bind to a legacy {@link ReadingSourceType} so imported/seeded pipelines keep
- * working; tags without a binding are stored as CUSTOM on the article.
+ * User-manageable tag. The store serves two dimensions: reading document types
+ * (雅思学术 / 技术文档 / ...) and grammar paper difficulties (基础卷 / 进阶卷 / 挑战卷).
+ * A document tag may bind to a legacy {@link ReadingSourceType} so imported/seeded
+ * pipelines keep working; tags without a binding are stored as CUSTOM on the article.
  */
 @Getter
 @Setter
@@ -31,4 +32,12 @@ public class ReadingTag extends BaseEntity {
 
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
+
+    /** DOC_TYPE (reading document type) or PAPER_DIFFICULTY (grammar paper difficulty). */
+    @Column(name = "tag_group", nullable = false, length = 32)
+    private String tagGroup = TagGroup.DOC_TYPE.name();
+
+    /** Stable identifier for system tags (BASIC/MEDIUM/CHALLENGE); null for user tags. */
+    @Column(name = "tag_code", length = 32)
+    private String tagCode;
 }

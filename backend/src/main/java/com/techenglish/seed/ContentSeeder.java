@@ -97,7 +97,7 @@ public class ContentSeeder implements ApplicationRunner {
 
                 // 种子题同时物化进统一题库（exercises_json 保留为存档）；key 方案与 backfill 一致。
                 for (GrammarSeedData.ExerciseSeed exercise : seed.exercises()) {
-                    questionRepository.save(seedQuestion(topic.getId(), exercise));
+                    questionRepository.save(seedQuestion(topic.getId(), exercise, seed.cefrLevel()));
                 }
 
                 bySlug.put(topic.getSlug(), topic);
@@ -190,13 +190,23 @@ public class ContentSeeder implements ApplicationRunner {
         return count;
     }
 
-    private Question seedQuestion(Long topicId, GrammarSeedData.ExerciseSeed exercise) throws Exception {
+    private Question seedQuestion(Long topicId, GrammarSeedData.ExerciseSeed exercise, String cefrLevel)
+            throws Exception {
         Question row = new Question();
         row.setQuestionKey(Question.seedKey(topicId, exercise.id()));
         row.setDomain(Question.DOMAIN_GRAMMAR);
         row.setTopicId(topicId);
         row.setType(exercise.type() == null ? "MCQ" : exercise.type());
         row.setPool("PRACTICE");
+        // Seed items predate paper difficulty; derive a coarse 1-4 level from the
+        // topic CEFR so the offline fallback paper can classify them.
+        row.setLevel(switch (cefrLevel == null ? "" : cefrLevel.toUpperCase(java.util.Locale.ROOT)) {
+            case "A1", "A2" -> 1;
+            case "B1" -> 2;
+            case "B2" -> 3;
+            case "C1", "C2" -> 4;
+            default -> 1;
+        });
         row.setPrompt(exercise.prompt());
         row.setOptionsJson(objectMapper.writeValueAsString(
                 exercise.options() == null ? List.of() : exercise.options()));

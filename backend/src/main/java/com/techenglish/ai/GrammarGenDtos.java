@@ -3,10 +3,10 @@ package com.techenglish.ai;
 import java.util.List;
 
 /**
- * DTOs for the grammar exercise generator (语法练习出题). Mirrors the JSON
- * shape of prompts/exercise-gen/v1-*.md. Answers and per-option notes are
+ * DTOs for the grammar paper generator (语法试卷组卷). Mirrors the JSON shape
+ * of prompts/exercise-gen/v3-*.md. Answers, per-option notes and hard words are
  * validated and stored server-side by GrammarService; they never ride along
- * with the lesson payload.
+ * with the paper payload before submission.
  */
 public final class GrammarGenDtos {
 
@@ -29,7 +29,12 @@ public final class GrammarGenDtos {
             List<String> options,
             String answer,
             String explanation,
-            List<String> optionNotes
+            List<String> optionNotes,
+            /**
+             * 0-3 words that appear in {@code prompt} and are hard for the target
+             * learner. Used to score the paper-level hard-word budget; may be empty.
+             */
+            List<String> hardWords
     ) {
     }
 

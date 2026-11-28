@@ -67,14 +67,21 @@ public final class ReadingDtos {
     public record TagDto(
             Long id,
             String name,
+            /** DOC_TYPE / PAPER_DIFFICULTY */
+            String group,
+            /** BASIC / MEDIUM / CHALLENGE for seeded paper tags; null for user tags. */
+            String code,
             int sortOrder,
             boolean enabled,
-            long articleCount
+            long articleCount,
+            long paperCount
     ) {
     }
 
     public record TagRequest(
             @NotBlank @Size(max = 40) String name,
+            /** Optional on create; defaults to DOC_TYPE. Ignored on update. */
+            @Size(max = 32) String group,
             @Min(0) @Max(9999) Integer sortOrder
     ) {
     }

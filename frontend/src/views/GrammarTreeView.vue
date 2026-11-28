@@ -301,7 +301,7 @@ const option = computed<EChartsOption>(() => {
               ${STATUS_LABELS[node.status] ?? node.status} · 掌握度 ${Math.round(node.mastery)}%
             </div>
             <div style="font-size:12px;color:${c.edge}">
-              最近练习 ${fmtTime(node.lastPracticedAt)} · 建议复习 ${fmtTime(node.nextReviewAt)}
+              最近做题 ${fmtTime(node.lastPracticedAt)} · 建议复习 ${fmtTime(node.nextReviewAt)}
             </div>
           </div>`
       },

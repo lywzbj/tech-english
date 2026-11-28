@@ -25,7 +25,7 @@ const percent = computed(() =>
   totalCount.value === 0 ? 0 : Math.round((masteredCount.value / totalCount.value) * 100),
 )
 
-/** Boss passed 3 days ago (1 for a retry): past the suggested window, worth a review pass. */
+/** Challenge passed 3 days ago (1 for a retry): past the suggested window, worth a review pass. */
 function isReviewDue(topic: GrammarTopic) {
   if (!topic.completed || !topic.nextReviewAt) return false
   return new Date(topic.nextReviewAt).getTime() <= Date.now()
@@ -46,7 +46,7 @@ function statusPill(topic: GrammarTopic) {
 
 function openTopic(topic: GrammarTopic) {
   if (topic.locked) {
-    ElMessage.info('先通过前置节点的 Boss（80 分）后解锁')
+    ElMessage.info('先通过前置节点的闯关（80 分）后解锁')
     return
   }
   router.push(`/grammar/${topic.slug}`)
@@ -128,7 +128,7 @@ onMounted(load)
         <p class="eyebrow">GRAMMAR PATH</p>
         <h1 class="page-title">把语法拆成可以通关的节点</h1>
         <p class="page-subtitle">
-          每个节点一个规则，配技术场景例句、一组练习和一次 Boss 挑战。Boss 达到 80 分即掌握，并解锁下一关。
+          每个节点一个规则，配技术场景例句和三张闯关卷。基础 → 进阶 → 挑战逐档提升，每卷 80 分通过后解锁下一卷，三卷都通过即掌握。
         </p>
       </div>
       <div class="path-header-side">

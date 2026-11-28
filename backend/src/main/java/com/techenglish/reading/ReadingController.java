@@ -35,8 +35,8 @@ public class ReadingController {
     }
 
     @GetMapping("/tags")
-    public List<ReadingDtos.TagDto> listTags() {
-        return readingService.listTags();
+    public List<ReadingDtos.TagDto> listTags(@RequestParam(required = false) String group) {
+        return readingService.listTags(group);
     }
 
     @PostMapping("/tags")
