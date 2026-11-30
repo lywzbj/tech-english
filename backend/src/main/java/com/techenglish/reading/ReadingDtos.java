@@ -57,6 +57,16 @@ public final class ReadingDtos {
     ) {
     }
 
+    /** 编辑文章：正文必填（前端回填后整体提交），校验与导入一致。 */
+    public record UpdateArticleRequest(
+            @NotBlank @Size(max = 200) String title,
+            @Size(max = 240) String subtitle,
+            @NotBlank @Size(max = 200000) String contentMd,
+            @Size(max = 500) String sourceUrl,
+            Long tagId
+    ) {
+    }
+
     public record ImportUrlRequest(
             @NotBlank @Size(max = 1000) String url,
             @Size(max = 200) String title,

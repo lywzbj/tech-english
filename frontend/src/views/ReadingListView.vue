@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, type UploadFile } from 'element-plus'
+import { ElMessage, ElMessageBox, type UploadFile } from 'element-plus'
 import { Link, Plus, PriceTag, Reading, UploadFilled } from '@element-plus/icons-vue'
 import { readingApi } from '@/api'
 import { errorMessage } from '@/utils/error'
@@ -254,6 +254,77 @@ async function importArticle() {
   }
 }
 
+/* ---------- 编辑 / 删除 ---------- */
+
+const editDialogOpen = ref(false)
+const editingId = ref<number | null>(null)
+const saving = ref(false)
+const editForm = ref({ title: '', subtitle: '', contentMd: '', tagId: null as number | null })
+
+/** 列表 summary 里没有正文，编辑前先拉一次 detail 回填。 */
+async function openEdit(article: ReadingArticleSummary) {
+  try {
+    const detail = await readingApi.detail(article.id)
+    editingId.value = article.id
+    editForm.value = {
+      title: detail.article.title,
+      subtitle: detail.article.subtitle ?? '',
+      contentMd: detail.contentMd,
+      tagId: detail.article.tagId,
+    }
+    editDialogOpen.value = true
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '读取文章失败'))
+  }
+}
+
+async function saveEdit() {
+  if (editingId.value == null) return
+  if (!editForm.value.title.trim() || editForm.value.contentMd.trim().length < 80) {
+    ElMessage.warning('请填写标题，正文至少保留一段完整文本')
+    return
+  }
+  if (editForm.value.contentMd.length > MAX_CONTENT_CHARS) {
+    ElMessage.warning(`正文约 ${editForm.value.contentMd.length} 字符，超过 ${MAX_CONTENT_CHARS} 上限`)
+    return
+  }
+  saving.value = true
+  try {
+    await readingApi.update(editingId.value, {
+      title: editForm.value.title.trim(),
+      subtitle: editForm.value.subtitle.trim() || undefined,
+      contentMd: editForm.value.contentMd.trim(),
+      tagId: editForm.value.tagId,
+    })
+    ElMessage.success('文章已更新')
+    editDialogOpen.value = false
+    await load()
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存失败'))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function removeArticle(article: ReadingArticleSummary) {
+  try {
+    await ElMessageBox.confirm(
+      `删除《${article.title}》后，其下的阅读理解题将一并移除（阅读记录保留）。`,
+      '删除文章',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return // 用户点了取消
+  }
+  try {
+    await readingApi.remove(article.id)
+    ElMessage.success('文章已删除')
+    await load()
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '删除失败'))
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -319,10 +390,16 @@ onMounted(load)
             <span class="dot" />
             <span>{{ featured.topics.join(' · ') }}</span>
           </div>
-          <el-button type="primary" size="large" round @click="openArticle(featured)">
-            <el-icon><Reading /></el-icon>
-            {{ actionLabel(featured) }}
-          </el-button>
+          <div class="featured-actions">
+            <el-button type="primary" size="large" round @click="openArticle(featured)">
+              <el-icon><Reading /></el-icon>
+              {{ actionLabel(featured) }}
+            </el-button>
+            <el-button class="featured-ghost" size="large" text @click="openEdit(featured)">编辑</el-button>
+            <el-button class="featured-ghost danger" size="large" text @click="removeArticle(featured)">
+              删除
+            </el-button>
+          </div>
         </div>
         <div class="featured-art">
           <span class="art-line line-a" />
@@ -396,6 +473,10 @@ onMounted(load)
             <span>{{ article.cefrLevel }}</span>
             <span>{{ article.wordCount }} words</span>
             <span>{{ article.estimatedMinutes }} min</span>
+            <span class="card-actions" @click.stop>
+              <el-button size="small" text @click="openEdit(article)">编辑</el-button>
+              <el-button size="small" text type="danger" @click="removeArticle(article)">删除</el-button>
+            </span>
             <span class="article-arrow">→</span>
           </div>
         </article>
@@ -495,6 +576,36 @@ onMounted(load)
         <el-button type="primary" :loading="importing" @click="importArticle">
           {{ importMode === 'url' ? '抓取并导入' : '导入文章' }}
         </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="editDialogOpen" title="编辑文章" width="min(720px, 94vw)">
+      <el-form label-position="top">
+        <div class="form-row">
+          <el-form-item label="标题">
+            <el-input v-model="editForm.title" maxlength="200" />
+          </el-form-item>
+          <el-form-item label="副标题（可选）">
+            <el-input v-model="editForm.subtitle" placeholder="一句话说明" />
+          </el-form-item>
+        </div>
+        <el-form-item label="正文">
+          <el-input
+            v-model="editForm.contentMd"
+            type="textarea"
+            :rows="14"
+            placeholder="文章正文（Markdown）。代码块请使用 ``` 包裹。"
+          />
+        </el-form-item>
+        <el-form-item label="文档类型">
+          <el-select v-model="editForm.tagId" placeholder="留空保持原类型" clearable style="width: 100%">
+            <el-option v-for="tag in enabledTags" :key="tag.id" :label="tag.name" :value="tag.id" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editDialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -812,9 +923,43 @@ onMounted(load)
 }
 
 .article-arrow {
-  margin-left: auto;
   color: var(--green);
   font-size: 14px;
+}
+
+.card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0.45;
+  transition: opacity 150ms ease;
+}
+
+.article-card:hover .card-actions,
+.article-card:focus-within .card-actions {
+  opacity: 1;
+}
+
+.featured-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.featured-ghost {
+  color: var(--hero-ink);
+  opacity: 0.82;
+}
+
+.featured-ghost:hover {
+  opacity: 1;
+  color: var(--hero-ink);
+}
+
+.featured-ghost.danger {
+  color: #ffb4ab;
 }
 
 .form-row {

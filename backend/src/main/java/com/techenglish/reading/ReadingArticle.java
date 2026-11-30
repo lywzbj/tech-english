@@ -9,12 +9,19 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.SQLDelete;
+import org.hibernate.annotations.SQLRestriction;
 
 @Getter
 @Setter
 @NoArgsConstructor
 @Entity
 @Table(name = "reading_article")
+// 删除文章 = 软删。文章被 7 个服务读取（reading/quiz/preview/vocab/plan/dashboard/vector），
+// 实体级 restriction 一次性隐藏所有读路径；Flow 表（session/progress/preview/attempt）保留不动。
+// ContentSeeder 用 countAny()（native，不受 restriction 影响）判断是否已播种，防止删光后重启复活。
+@SQLDelete(sql = "UPDATE reading_article SET deleted = 1 WHERE id = ?")
+@SQLRestriction("deleted = 0")
 public class ReadingArticle extends BaseEntity {
 
     @Column(nullable = false, length = 200)

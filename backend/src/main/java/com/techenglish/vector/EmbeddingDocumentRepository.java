@@ -13,6 +13,9 @@ public interface EmbeddingDocumentRepository extends JpaRepository<EmbeddingDocu
     List<EmbeddingDocument> findBySourceTypeAndSourceIdAndModelOrderByChunkIndexAsc(
             String sourceType, Long sourceId, String model);
 
+    /** 删除文章时跨 model 清理其全部分块。 */
+    List<EmbeddingDocument> findBySourceTypeAndSourceId(String sourceType, Long sourceId);
+
     List<EmbeddingDocument> findByModelOrderByIdAsc(String model);
 
     long countByModel(String model);

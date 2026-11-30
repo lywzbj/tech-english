@@ -157,6 +157,17 @@ export const readingApi = {
   }) => http.post<ReadingArticleDetail>('/reading/import', body).then((r) => r.data),
   importUrl: (body: { url: string; title?: string; tagId?: number | null }) =>
     http.post<ReadingArticleDetail>('/reading/import-url', body).then((r) => r.data),
+  update: (
+    id: number,
+    body: {
+      title: string
+      subtitle?: string
+      contentMd: string
+      sourceUrl?: string
+      tagId?: number | null
+    },
+  ) => http.put<ReadingArticleDetail>(`/reading/articles/${id}`, body).then((r) => r.data),
+  remove: (id: number) => http.delete(`/reading/articles/${id}`).then(() => undefined),
   complete: (id: number, body: { minutes: number; answers: { questionId: number; answer: string }[] }) =>
     http
       .post<ReadingCompleteResponse>(`/reading/articles/${id}/complete`, body)

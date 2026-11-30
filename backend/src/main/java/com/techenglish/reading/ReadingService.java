@@ -8,6 +8,7 @@ import com.techenglish.question.Question;
 import com.techenglish.question.QuestionAttempt;
 import com.techenglish.question.QuestionAttemptRepository;
 import com.techenglish.question.QuestionRepository;
+import com.techenglish.vector.ArticleDeletedEvent;
 import com.techenglish.vector.ArticleImportedEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -73,8 +74,7 @@ public class ReadingService {
 
     @Transactional(readOnly = true)
     public ReadingDtos.ArticleDetail detail(Long userId, Long articleId) {
-        ReadingArticle article = articleRepository.findById(articleId)
-                .orElseThrow(() -> ApiException.notFound("ARTICLE_NOT_FOUND", "文章不存在"));
+        ReadingArticle article = requireArticle(articleId);
         boolean read = sessionRepository.existsByUserIdAndArticleId(userId, articleId);
         int scrollPercent = progressRepository.findByUserIdAndArticleId(userId, articleId)
                 .map(ReadingProgress::getScrollPercent)
@@ -92,8 +92,7 @@ public class ReadingService {
 
     @Transactional
     public void saveProgress(Long userId, Long articleId, int scrollPercent) {
-        articleRepository.findById(articleId)
-                .orElseThrow(() -> ApiException.notFound("ARTICLE_NOT_FOUND", "文章不存在"));
+        requireArticle(articleId);
         upsertProgress(userId, articleId, scrollPercent);
     }
 
@@ -111,35 +110,13 @@ public class ReadingService {
 
     @Transactional
     public ReadingDtos.ArticleDetail importText(Long userId, ReadingDtos.ImportArticleRequest request) {
-        Long tagId = request.tagId();
-        ReadingSourceType type = ReadingSourceType.CUSTOM;
-        if (tagId != null) {
-            ReadingTag tag = liveTag(tagId);
-            if (tag.getEnableStatus() != 0) {
-                throw ApiException.badRequest("TAG_DISABLED", "该文档类型已停用，请选择其他类型");
-            }
-            if (tag.getSourceType() != null) {
-                type = tag.getSourceType();
-            }
-        } else if (request.sourceType() != null && !request.sourceType().isBlank()) {
-            try {
-                type = ReadingSourceType.valueOf(request.sourceType().toUpperCase(Locale.ROOT));
-            } catch (IllegalArgumentException ex) {
-                throw ApiException.badRequest("INVALID_SOURCE_TYPE", "文章类型不正确");
-            }
-            tagId = tagRepository.findBySourceTypeAndDeleted(type, 0)
-                    .map(ReadingTag::getId)
-                    .orElse(null);
-        }
-        String content = MarkdownNormalizer.normalize(request.contentMd().trim());
-        if (content.length() < 80) {
-            throw ApiException.badRequest("CONTENT_TOO_SHORT", "文章内容太短，至少粘贴一段完整文本");
-        }
+        TagResolution resolution = resolveTypeAndTag(request.tagId(), request.sourceType());
+        String content = prepareContent(request.contentMd());
         ReadingArticle article = new ReadingArticle();
         article.setTitle(request.title().trim());
         article.setSubtitle(request.subtitle());
-        article.setSourceType(type);
-        article.setTagId(tagId);
+        article.setSourceType(resolution.type());
+        article.setTagId(resolution.tagId());
         article.setSourceUrl(request.sourceUrl());
         article.setSummary(buildSummary(content));
         article.setContentMd(content);
@@ -147,12 +124,102 @@ public class ReadingService {
         article.setWordCount(words);
         article.setCefrLevel("CUSTOM");
         article.setTopicsJson("[]");
-        article.setEstimatedMinutes(Math.max(1, (int) Math.ceil(words / 180.0)));
+        article.setEstimatedMinutes(estimatedMinutes(words));
         article = articleRepository.save(article);
         learningEventService.record(userId, "ARTICLE_IMPORTED", "ARTICLE", article.getId(),
-                Map.of("type", type.name(), "wordCount", words));
+                Map.of("type", resolution.type().name(), "wordCount", words));
         eventPublisher.publishEvent(new ArticleImportedEvent(article.getId()));
         return detail(userId, article.getId());
+    }
+
+    /** 编辑文章：改标题/副标题/类型/链接；正文变化时重算字数与摘要并触发重新向量索引。 */
+    @Transactional
+    public ReadingDtos.ArticleDetail updateArticle(Long userId, Long articleId,
+                                                   ReadingDtos.UpdateArticleRequest request) {
+        ReadingArticle article = requireArticle(articleId);
+        article.setTitle(request.title().trim());
+        article.setSubtitle(request.subtitle());
+        article.setSourceUrl(request.sourceUrl());
+        if (request.tagId() != null) {
+            TagResolution resolution = resolveTypeAndTag(request.tagId(), null);
+            article.setSourceType(resolution.type());
+            article.setTagId(resolution.tagId());
+        }
+        String content = prepareContent(request.contentMd());
+        boolean contentChanged = !content.equals(article.getContentMd());
+        if (contentChanged) {
+            article.setContentMd(content);
+            article.setSummary(buildSummary(content));
+            int words = countWords(content);
+            article.setWordCount(words);
+            article.setEstimatedMinutes(estimatedMinutes(words));
+        }
+        articleRepository.save(article);
+        if (contentChanged) {
+            // 复用导入的重索引通道：indexArticle 内部的 deleteStaleChunks 会清理收缩后的旧分块。
+            eventPublisher.publishEvent(new ArticleImportedEvent(articleId));
+        }
+        return detail(userId, articleId);
+    }
+
+    /** 软删文章与名下阅读题（静态题 + AI 自测题都专属本文）；session/progress/attempt 流水保留。 */
+    @Transactional
+    public void deleteArticle(Long articleId) {
+        ReadingArticle article = requireArticle(articleId);
+        List<Question> questions = readingQuestions(articleId);
+        for (Question question : questions) {
+            question.setDeleted(1);
+        }
+        if (!questions.isEmpty()) {
+            questionRepository.saveAll(questions);
+        }
+        articleRepository.delete(article); // @SQLDelete → deleted = 1
+        eventPublisher.publishEvent(new ArticleDeletedEvent(articleId));
+    }
+
+    private ReadingArticle requireArticle(Long articleId) {
+        return articleRepository.findById(articleId)
+                .orElseThrow(() -> ApiException.notFound("ARTICLE_NOT_FOUND", "文章不存在"));
+    }
+
+    private record TagResolution(ReadingSourceType type, Long tagId) {
+    }
+
+    /** tagId 优先（并校验启用状态）；否则按 sourceType 找默认标签；都没有则 CUSTOM。 */
+    private TagResolution resolveTypeAndTag(Long tagId, String sourceTypeRaw) {
+        if (tagId != null) {
+            ReadingTag tag = liveTag(tagId);
+            if (tag.getEnableStatus() != 0) {
+                throw ApiException.badRequest("TAG_DISABLED", "该文档类型已停用，请选择其他类型");
+            }
+            return new TagResolution(
+                    tag.getSourceType() != null ? tag.getSourceType() : ReadingSourceType.CUSTOM, tagId);
+        }
+        if (sourceTypeRaw != null && !sourceTypeRaw.isBlank()) {
+            ReadingSourceType type;
+            try {
+                type = ReadingSourceType.valueOf(sourceTypeRaw.toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
+                throw ApiException.badRequest("INVALID_SOURCE_TYPE", "文章类型不正确");
+            }
+            Long defaultTagId = tagRepository.findBySourceTypeAndDeleted(type, 0)
+                    .map(ReadingTag::getId)
+                    .orElse(null);
+            return new TagResolution(type, defaultTagId);
+        }
+        return new TagResolution(ReadingSourceType.CUSTOM, null);
+    }
+
+    private String prepareContent(String raw) {
+        String content = MarkdownNormalizer.normalize(raw.trim());
+        if (content.length() < 80) {
+            throw ApiException.badRequest("CONTENT_TOO_SHORT", "文章内容太短，至少粘贴一段完整文本");
+        }
+        return content;
+    }
+
+    private int estimatedMinutes(int words) {
+        return Math.max(1, (int) Math.ceil(words / 180.0));
     }
 
     @Transactional
@@ -171,8 +238,7 @@ public class ReadingService {
 
     @Transactional
     public ReadingDtos.CompleteResponse complete(Long userId, Long articleId, ReadingDtos.CompleteRequest request) {
-        ReadingArticle article = articleRepository.findById(articleId)
-                .orElseThrow(() -> ApiException.notFound("ARTICLE_NOT_FOUND", "文章不存在"));
+        ReadingArticle article = requireArticle(articleId);
         List<Question> questions = readingQuestions(articleId);
         Map<Long, String> submitted = request.answers() == null ? Map.of() : request.answers().stream()
                 .collect(Collectors.toMap(ReadingDtos.AnswerDto::questionId,

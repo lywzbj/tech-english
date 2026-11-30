@@ -148,7 +148,9 @@ public class ContentSeeder implements ApplicationRunner {
     }
 
     private int seedReading() throws Exception {
-        if (articleRepository.count() > 0) {
+        // countAny() ignores the soft-delete restriction: deleting every seeded article
+        // must not resurrect the seed pack on the next boot.
+        if (articleRepository.countAny() > 0) {
             return 0;
         }
         int count = 0;

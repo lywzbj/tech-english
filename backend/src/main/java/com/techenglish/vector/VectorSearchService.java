@@ -94,6 +94,32 @@ public class VectorSearchService implements ApplicationRunner {
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onArticleDeleted(ArticleDeletedEvent event) {
+        try {
+            removeArticleFromIndex(event.articleId());
+        } catch (RuntimeException ex) {
+            log.warn("Vector cleanup for deleted article {} failed: {}", event.articleId(), ex.getMessage());
+        }
+    }
+
+    /** 删除文章后清掉它的全部 embedding_document 行（跨 model）与向量索引条目。 */
+    public void removeArticleFromIndex(Long articleId) {
+        List<EmbeddingDocument> documents = inTransaction(() ->
+                documentRepository.findBySourceTypeAndSourceId(ARTICLE, articleId));
+        if (documents.isEmpty()) {
+            return;
+        }
+        inTransaction(() -> {
+            documentRepository.deleteAll(documents);
+            return null;
+        });
+        for (EmbeddingDocument document : documents) {
+            sqliteVecIndex.delete(document.getId());
+        }
+        log.info("Removed {} vector chunk(s) of deleted article {}.", documents.size(), articleId);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onArticleImported(ArticleImportedEvent event) {
         try {
             if (properties.isEnabled()) {

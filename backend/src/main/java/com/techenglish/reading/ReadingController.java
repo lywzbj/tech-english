@@ -7,6 +7,7 @@ import com.techenglish.identity.AuthUser;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -91,6 +92,20 @@ public class ReadingController {
     public ReadingDtos.ArticleDetail importUrl(@AuthenticationPrincipal AuthUser user,
                                                @Valid @RequestBody ReadingDtos.ImportUrlRequest request) {
         return readingService.importUrl(user.id(), request);
+    }
+
+    /** 编辑文章元信息与正文；正文变化时重算字数/摘要并重新向量索引。 */
+    @PutMapping("/articles/{id}")
+    public ReadingDtos.ArticleDetail updateArticle(@AuthenticationPrincipal AuthUser user,
+                                                   @PathVariable Long id,
+                                                   @Valid @RequestBody ReadingDtos.UpdateArticleRequest request) {
+        return readingService.updateArticle(user.id(), id, request);
+    }
+
+    /** 软删文章与其名下阅读题；阅读记录/进度/预习等流水保留。 */
+    @DeleteMapping("/articles/{id}")
+    public void deleteArticle(@PathVariable Long id) {
+        readingService.deleteArticle(id);
     }
 
     @PostMapping("/articles/{id}/progress")
