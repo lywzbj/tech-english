@@ -25,6 +25,7 @@ public class AiGateway {
 
     private static final String PURPOSE_EXPLAIN = "explain";
     private static final String PURPOSE_PREVIEW = "preview";
+    private static final String PURPOSE_NOTE_EXPLAIN = "note-explain";
     private static final String PURPOSE_QUESTION_GEN = "question-gen";
     private static final String PURPOSE_EXERCISE_GEN = "exercise-gen";
     private static final String PURPOSE_EXERCISE_JUDGE = "exercise-judge";
@@ -44,6 +45,7 @@ public class AiGateway {
     private final PromptRegistry promptRegistry;
     private final StructuredOutputConverter<AiDtos.ExplainPayload> outputConverter;
     private final StructuredOutputConverter<PreviewDtos.PreviewPayload> previewConverter;
+    private final StructuredOutputConverter<NoteDtos.NoteExplainPayload> noteExplainConverter;
     private final StructuredOutputConverter<AiDtos.JudgeGuessPayload> judgeConverter;
     private final StructuredOutputConverter<AiDtos.VocabScanPayload> scanConverter;
     private final StructuredOutputConverter<QuizDtos.QuestionGenPayload> questionGenConverter;
@@ -62,6 +64,8 @@ public class AiGateway {
                 new BeanOutputConverter<>(AiDtos.ExplainPayload.class, objectMapper));
         this.previewConverter = new TolerantConverter<>(
                 new BeanOutputConverter<>(PreviewDtos.PreviewPayload.class, objectMapper));
+        this.noteExplainConverter = new TolerantConverter<>(
+                new BeanOutputConverter<>(NoteDtos.NoteExplainPayload.class, objectMapper));
         this.judgeConverter = new TolerantConverter<>(
                 new BeanOutputConverter<>(AiDtos.JudgeGuessPayload.class, objectMapper));
         this.scanConverter = new TolerantConverter<>(
@@ -218,6 +222,20 @@ public class AiGateway {
             }
             throw toApiException(ex);
         }
+    }
+
+    /**
+     * Structured explanation for one reading note (phrase / collocation / sentence /
+     * grammar point). {@code vars} carries noteType/text/context. The service calls
+     * this outside any database transaction and persists the sanitised payload with
+     * the note; a failure here degrades to "note saved without AI" rather than
+     * blocking the save.
+     */
+    public NoteDtos.NoteExplainResponse explainNote(Long userId, Map<String, String> vars) {
+        NoteDtos.NoteExplainPayload payload = callStructured(PURPOSE_NOTE_EXPLAIN, userId, vars,
+                noteExplainConverter, "AI 笔记解析失败，可稍后在笔记面板重新生成");
+        return new NoteDtos.NoteExplainResponse(providerName(), properties.getModel(),
+                promptRegistry.versionLabel(PURPOSE_NOTE_EXPLAIN), payload);
     }
 
     /**

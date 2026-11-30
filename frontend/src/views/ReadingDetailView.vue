@@ -12,6 +12,7 @@ import {
   EditPen,
   List,
   MagicStick,
+  Notebook,
   Plus,
   PriceTag,
   Search,
@@ -19,20 +20,27 @@ import {
   ZoomOut,
 } from '@element-plus/icons-vue'
 import ContentDrawer from '@/components/common/ContentDrawer.vue'
+import GrammarFromNoteDialog from '@/components/reading/GrammarFromNoteDialog.vue'
+import NoteSaveDialog from '@/components/reading/NoteSaveDialog.vue'
 import ReadingAssistantPanel from '@/components/reading/ReadingAssistantPanel.vue'
 import ReadingComprehensionPanel from '@/components/reading/ReadingComprehensionPanel.vue'
+import ReadingNotesPanel from '@/components/reading/ReadingNotesPanel.vue'
 import ReadingQuizPanel from '@/components/reading/ReadingQuizPanel.vue'
 import ReadingToc from '@/components/reading/ReadingToc.vue'
 import VocabSettlementDialog from '@/components/reading/VocabSettlementDialog.vue'
 import { normWord, useVocabLedger, type SettleSummary } from '@/composables/useVocabLedger'
-import { aiApi, readingApi, vocabularyApi } from '@/api'
+import { aiApi, grammarApi, readingApi, vocabularyApi } from '@/api'
 import { completeTaskByRef } from '@/composables/useTaskCompletion'
 import { extractSections, extractToc, renderMarkdown } from '@/utils/markdown'
 import { errorMessage } from '@/utils/error'
+import { findTextRange, wrapTextMatches } from '@/utils/textMatch'
 import type {
   AiExplainResponse,
   ReadingArticleDetail,
   ReadingCompleteResponse,
+  ReadingNote,
+  ReadingNoteType,
+  TopicCreateRequest,
   VocabLookup,
   VocabularyBatchItem,
 } from '@/types/api'
@@ -109,19 +117,48 @@ const selectionRect = ref<DOMRect | null>(null)
 const toolbarVisible = computed(() => Boolean(selectedText.value && selectionRect.value))
 const isWordSelection = computed(() => /^[A-Za-z][A-Za-z'-]*$/.test(selectedText.value.trim()))
 
-// 左侧抽屉同一时刻只承载一个面板：AI 助手或阅读理解，互斥切换。预习是独立页面。
-const activeDrawer = ref<'none' | 'assistant' | 'questions'>('none')
+// 左侧抽屉同一时刻只承载一个面板：AI 助手 / 阅读理解 / 阅读笔记，互斥切换。预习是独立页面。
+const activeDrawer = ref<'none' | 'assistant' | 'questions' | 'notes'>('none')
+const DRAWER_META: Record<Exclude<typeof activeDrawer.value, 'none'>, { title: string; eyebrow: string }> = {
+  assistant: { title: 'AI 助手', eyebrow: 'AI READING ASSISTANT' },
+  questions: { title: '阅读理解', eyebrow: 'COMPREHENSION' },
+  notes: { title: '阅读笔记', eyebrow: 'READING NOTES' },
+}
 const panelDrawerTitle = computed(() =>
-  activeDrawer.value === 'assistant' ? 'AI 助手' : '阅读理解',
+  activeDrawer.value === 'none' ? '' : DRAWER_META[activeDrawer.value].title,
 )
 const panelDrawerEyebrow = computed(() =>
-  activeDrawer.value === 'assistant' ? 'AI READING ASSISTANT' : 'COMPREHENSION',
+  activeDrawer.value === 'none' ? '' : DRAWER_META[activeDrawer.value].eyebrow,
 )
 
 function toggleQuestions() {
   activeDrawer.value = activeDrawer.value === 'questions' ? 'none' : 'questions'
   if (activeDrawer.value === 'questions') void nextTick(updateActiveHeading)
 }
+
+function toggleNotes() {
+  activeDrawer.value = activeDrawer.value === 'notes' ? 'none' : 'notes'
+}
+
+// --- 阅读笔记：短语 / 固定搭配 / 句子 / 语法点 --------------------------------
+const notes = ref<ReadingNote[]>([])
+const notesLoading = ref(false)
+const focusNoteId = ref<number | null>(null)
+const noteDialogOpen = ref(false)
+const noteSaving = ref(false)
+const regeneratingNoteId = ref<number | null>(null)
+const noteHeading = ref<{ id: string; text: string } | null>(null)
+const grammarDialogOpen = ref(false)
+const grammarSaving = ref(false)
+const grammarPrefill = ref<{ title: string; summary: string; cefrLevel: string } | null>(null)
+const pendingGrammarNote = ref<ReadingNote | null>(null)
+
+/** 多词或带句末标点视为句子，其余默认为短语；用户可在弹窗里改。 */
+const defaultNoteType = computed<ReadingNoteType>(() => {
+  const text = selectedText.value.trim()
+  const words = text.split(/\s+/).filter(Boolean).length
+  return words >= 6 || /[.!?]$/.test(text) ? 'SENTENCE' : 'PHRASE'
+})
 
 function onPanelDrawerToggle(open: boolean) {
   if (!open) activeDrawer.value = 'none'
@@ -216,6 +253,11 @@ async function load(id: string) {
   settlementOpen.value = false
   scanError.value = ''
   judgingWord.value = ''
+  notes.value = []
+  focusNoteId.value = null
+  noteDialogOpen.value = false
+  grammarDialogOpen.value = false
+  pendingGrammarNote.value = null
   Object.keys(answers).forEach((key) => delete answers[Number(key)])
   try {
     article.value = await readingApi.detail(Number(id))
@@ -231,7 +273,8 @@ async function load(id: string) {
   }
   if (article.value) {
     await restoreReadingPosition()
-    applyWordMarks()
+    refreshTextMarks()
+    void loadNotes(Number(id))
     void loadPreviewState(Number(id))
   }
 }
@@ -310,6 +353,22 @@ function handleSelection() {
   selectedText.value = text.slice(0, 800)
   selectedContext.value = (anchorElement?.closest('p,li,h2,h3,pre,blockquote')?.textContent ?? '').slice(0, 1200)
   selectionRect.value = range.getBoundingClientRect()
+  noteHeading.value = headingForSelection(selectionRect.value)
+}
+
+/** 选区所在的最近一个标题（toc 按文档序，首个 top 超过选区的标题之后的都不算）。 */
+function headingForSelection(rect: DOMRect): { id: string; text: string } | null {
+  let found: { id: string; text: string } | null = null
+  for (const item of toc.value) {
+    const element = document.getElementById(item.id)
+    if (!element) continue
+    if (element.getBoundingClientRect().top <= rect.top + 4) {
+      found = { id: item.id, text: item.text }
+    } else {
+      break
+    }
+  }
+  return found
 }
 
 function hideToolbar() {
@@ -441,19 +500,52 @@ function markGuessFromSelection() {
   hideToolbar()
 }
 
-/**
- * 账本里未处理的词在正文加下划线：猜=虚线、查=实线。
- * 入库或忽略后 removeWords 触发账本 watch，标注随之消失。
- */
-function applyWordMarks() {
-  const root = articleBody.value
-  if (!root) return
-  root.querySelectorAll('span.word-mark').forEach((mark) => {
+/** 移除一类正文标注（笔记/生词），把 span 摊平回文本节点并合并相邻节点。 */
+function stripTextMarks(selector: string) {
+  articleBody.value?.querySelectorAll(selector).forEach((mark) => {
     const parent = mark.parentNode
     if (!parent) return
     parent.replaceChild(document.createTextNode(mark.textContent ?? ''), mark)
     parent.normalize()
   })
+}
+
+/**
+ * 笔记高亮：每条笔记把选中原文包成 span.note-mark。
+ * 按原文长度降序处理，长句先包；短语不会在已包好的句子标记里再嵌套一层。
+ * 匹配跨 inline 元素（<em>/<a>/生词标记）和 <br> 软换行，整句也能标出来；
+ * 一次匹配跨多个文本节点时会拆成多个相邻标记，视觉上连成一条下划线。
+ */
+function wrapNotes() {
+  const root = articleBody.value
+  if (!root || !notes.value.length) return
+  const entries = notes.value
+    .filter((note) => (note.selectedText ?? '').trim().length >= 2)
+    .sort((a, b) => b.selectedText.length - a.selectedText.length)
+  if (!entries.length) return
+
+  const skip = (node: Text) =>
+    Boolean(node.parentElement?.closest('pre, code, script, style, span.note-mark'))
+
+  for (const note of entries) {
+    wrapTextMatches(
+      root,
+      note.selectedText,
+      () => {
+        const span = document.createElement('span')
+        span.className = `note-mark note-type-${note.noteType.toLowerCase()}`
+        span.dataset.noteId = String(note.id)
+        return span
+      },
+      skip,
+    )
+  }
+}
+
+/** 账本里未处理的词在正文加下划线：猜=虚线、查=实线。 */
+function wrapWords() {
+  const root = articleBody.value
+  if (!root) return
   const guessWords = ledger.value.guesses.filter((g) => !g.verdict).map((g) => g.word)
   const lookedWords = ledger.value.looked.map((l) => l.word)
   const all = [...new Set([...guessWords, ...lookedWords].map((w) => w.trim().toLowerCase()))].filter(Boolean)
@@ -492,8 +584,213 @@ function applyWordMarks() {
   }
 }
 
-watch(ledger, () => nextTick(applyWordMarks), { deep: true })
-watch(articleHtml, () => nextTick(applyWordMarks))
+/**
+ * 正文标注统一入口：先全剥再重包，任意次触发都收敛到同一 DOM。
+ * 顺序：剥笔记 → 剥生词 → 包笔记（需无词级 span 干扰）→ 包生词（可嵌套在笔记标记内）。
+ */
+function refreshTextMarks() {
+  stripTextMarks('span.note-mark')
+  stripTextMarks('span.word-mark')
+  wrapNotes()
+  wrapWords()
+}
+
+watch(ledger, () => nextTick(refreshTextMarks), { deep: true })
+watch(articleHtml, () => nextTick(refreshTextMarks))
+watch(notes, () => nextTick(refreshTextMarks), { deep: true })
+
+/* ---------- 阅读笔记：保存 / 复习 / 加入词汇本 / 加入语法闯关 ---------- */
+
+function currentArticleId(): number {
+  return Number(route.params.id)
+}
+
+async function loadNotes(id: number) {
+  notesLoading.value = true
+  try {
+    notes.value = await readingApi.notes(id)
+  } catch {
+    notes.value = []
+  } finally {
+    notesLoading.value = false
+  }
+}
+
+function openNoteDialog() {
+  if (!selectedText.value.trim()) return
+  noteDialogOpen.value = true
+}
+
+async function saveNote(payload: { noteType: ReadingNoteType; memo: string }) {
+  const id = currentArticleId()
+  if (!Number.isFinite(id) || noteSaving.value) return
+  noteSaving.value = true
+  try {
+    const response = await readingApi.createNote(id, {
+      noteType: payload.noteType,
+      selectedText: selectedText.value.trim(),
+      contextText: selectedContext.value || undefined,
+      headingId: noteHeading.value?.id,
+      headingText: noteHeading.value?.text,
+      memo: payload.memo || undefined,
+    })
+    noteDialogOpen.value = false
+    await loadNotes(id)
+    focusNoteId.value = response.note.id
+    activeDrawer.value = 'notes'
+    if (response.aiGenerated) {
+      ElMessage.success('笔记已保存，AI 解释已生成')
+    } else {
+      ElMessage.warning(response.aiError || '笔记已保存，AI 解释稍后可在笔记面板重新生成')
+    }
+    hideToolbar()
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存笔记失败'))
+  } finally {
+    noteSaving.value = false
+  }
+}
+
+async function deleteNote(note: ReadingNote) {
+  try {
+    await readingApi.deleteNote(note.id)
+    await loadNotes(currentArticleId())
+    ElMessage.success('笔记已删除')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '删除笔记失败'))
+  }
+}
+
+async function regenerateNote(note: ReadingNote) {
+  if (regeneratingNoteId.value) return
+  regeneratingNoteId.value = note.id
+  try {
+    const response = await readingApi.explainNote(note.id)
+    const index = notes.value.findIndex((item) => item.id === note.id)
+    if (index >= 0) notes.value[index] = response.note
+    if (response.aiGenerated) {
+      ElMessage.success('AI 解释已更新')
+    } else {
+      ElMessage.warning(response.aiError || 'AI 解释生成失败，请稍后重试')
+    }
+  } catch (err) {
+    ElMessage.error(errorMessage(err, 'AI 解释生成失败'))
+  } finally {
+    regeneratingNoteId.value = null
+  }
+}
+
+async function addNoteToVocabulary(note: ReadingNote) {
+  const text = (note.selectedText || '').trim()
+  if (!text) return
+  if (text.length > 120) {
+    ElMessage.error('这段内容太长，词汇本只收短语（≤120 字符）')
+    return
+  }
+  try {
+    const response = await vocabularyApi.batchAdd([
+      {
+        lemma: text,
+        contextSentence: (note.contextText ?? '').slice(0, 1000) || undefined,
+        definitionZh: note.aiJson?.meaning?.slice(0, 500) || undefined,
+        origin: 'reading-note',
+        sourceDoc: article.value
+          ? `${article.value.article.title} #${article.value.article.id}`.slice(0, 120)
+          : undefined,
+      },
+    ])
+    if (response.added > 0) {
+      ElMessage.success('已加入词汇本')
+    } else {
+      ElMessage.info('这个词已经在词汇本里了')
+    }
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加入词汇本失败'))
+  }
+}
+
+function openGrammarFromNote(note: ReadingNote) {
+  pendingGrammarNote.value = note
+  const grammar = note.aiJson?.grammar
+  grammarPrefill.value = grammar
+    ? {
+        title: grammar.point,
+        summary: grammar.summary,
+        cefrLevel: grammar.cefrLevel || 'B1',
+      }
+    : {
+        title: note.selectedText.slice(0, 40),
+        summary: note.selectedText.slice(0, 200),
+        cefrLevel: 'B1',
+      }
+  grammarDialogOpen.value = true
+}
+
+async function submitGrammarFromNote(body: TopicCreateRequest) {
+  const note = pendingGrammarNote.value
+  const id = currentArticleId()
+  if (!note || !Number.isFinite(id) || grammarSaving.value) return
+  grammarSaving.value = true
+  try {
+    const node = await grammarApi.createTopic({
+      ...body,
+      source: 'FROM_READING',
+      originArticleId: id,
+      originSentence: note.selectedText.slice(0, 2000),
+    })
+    await readingApi.linkGrammarTopic(note.id, node.id)
+    grammarDialogOpen.value = false
+    ElMessage.success('已加入语法闯关')
+    router.push({ name: 'grammar-lesson', params: { slug: node.slug } })
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '创建语法知识点失败'))
+  } finally {
+    grammarSaving.value = false
+  }
+}
+
+/** 跳回笔记原文：先按原文精确定位（容忍 inline span 与空白差异），再退到标题锚点。 */
+function jumpToNote(note: ReadingNote) {
+  focusNoteId.value = note.id
+  const root = articleBody.value
+  if (root) {
+    const range = findTextRange(root, note.selectedText)
+    if (range) {
+      const element = range.startContainer.parentElement
+      element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
+  }
+  if (note.headingId) {
+    const heading = document.getElementById(note.headingId)
+    if (heading) {
+      heading.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
+  }
+  if (note.headingText && root) {
+    const heading = Array.from(root.querySelectorAll('h2, h3, h4, h5')).find(
+      (element) => (element.textContent ?? '').trim() === note.headingText,
+    )
+    if (heading) {
+      heading.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
+  }
+  ElMessage.info('原文位置已变化，无法定位')
+}
+
+/** 正文里点击笔记高亮 → 打开笔记抽屉并聚焦该条；句子里的链接保持可点。 */
+function onProseClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  const mark = target?.closest('span.note-mark') as HTMLElement | null
+  if (!mark) return
+  if (target?.closest('a')) return
+  const id = Number(mark.dataset.noteId)
+  if (!Number.isFinite(id)) return
+  focusNoteId.value = id
+  activeDrawer.value = 'notes'
+}
 
 async function runJudgeGuess(word: string) {
   if (judgingWord.value) return
@@ -689,6 +986,7 @@ onUnmounted(() => {
             class="reading-prose"
             :style="{ fontSize: `${20 * fontScale}px` }"
             @mouseup="handleSelection"
+            @click="onProseClick"
             v-html="articleHtml"
           />
 
@@ -720,6 +1018,17 @@ onUnmounted(() => {
               <el-icon><MagicStick /></el-icon>
               <span>预习</span>
               <span v-if="hasSavedPreview" class="tab-count"><el-icon><Check /></el-icon></span>
+            </button>
+            <button
+              type="button"
+              class="side-tab"
+              :class="{ active: activeDrawer === 'notes' }"
+              title="本篇阅读笔记"
+              @click="toggleNotes"
+            >
+              <el-icon><Notebook /></el-icon>
+              <span>笔记</span>
+              <span v-if="notes.length" class="tab-count">{{ notes.length }}</span>
             </button>
             <button
               type="button"
@@ -774,6 +1083,9 @@ onUnmounted(() => {
             <span v-else-if="activeDrawer === 'questions'" class="drawer-badge">
               {{ answeredCount }} / {{ questionCount }}
             </span>
+            <span v-else-if="activeDrawer === 'notes'" class="drawer-badge">
+              {{ notes.length }} 条
+            </span>
           </template>
 
           <ReadingAssistantPanel
@@ -787,6 +1099,18 @@ onUnmounted(() => {
             :ai-error="aiError"
             @explain="explainSelected"
             @add-word="addSelectedWord()"
+          />
+          <ReadingNotesPanel
+            v-else-if="activeDrawer === 'notes'"
+            :notes="notes"
+            :loading="notesLoading"
+            :focus-note-id="focusNoteId"
+            :regenerating-id="regeneratingNoteId"
+            @jump="jumpToNote"
+            @delete="deleteNote"
+            @regenerate="regenerateNote"
+            @add-vocab="addNoteToVocabulary"
+            @add-grammar="openGrammarFromNote"
           />
           <template v-else-if="activeDrawer === 'questions'">
             <ReadingQuizPanel :article-id="article.article.id" :section="currentQuizSection" />
@@ -807,6 +1131,22 @@ onUnmounted(() => {
           </template>
         </ContentDrawer>
       </div>
+
+      <!-- 阅读笔记：保存弹窗 + 语法闯关预填弹窗。 -->
+      <NoteSaveDialog
+        v-model="noteDialogOpen"
+        :text="selectedText"
+        :context="selectedContext"
+        :default-type="defaultNoteType"
+        :saving="noteSaving"
+        @save="saveNote"
+      />
+      <GrammarFromNoteDialog
+        v-model="grammarDialogOpen"
+        :prefill="grammarPrefill"
+        :saving="grammarSaving"
+        @submit="submitGrammarFromNote"
+      />
 
       <!-- 读后生词结算页：账本在父组件（localStorage），这里只传状态与动作回调。 -->
       <VocabSettlementDialog
@@ -854,6 +1194,9 @@ onUnmounted(() => {
           @click="markGuessFromSelection"
         >
           <el-icon><Aim /></el-icon> 猜
+        </button>
+        <button v-if="!isWordSelection" type="button" title="保存为阅读笔记，自动生成结构化解释" @click="openNoteDialog()">
+          <el-icon><Notebook /></el-icon> 记笔记
         </button>
         <button type="button" @click="explainSelected()">
           <el-icon><ChatDotRound /></el-icon> AI 解释
@@ -1025,6 +1368,49 @@ onUnmounted(() => {
 .reader-main :deep(span.word-mark.mark-looked) {
   border-bottom-style: solid;
   border-bottom-color: var(--green-2);
+}
+
+/* 阅读笔记高亮：类型色 3px 下划线 + 同色淡底，整句也能一眼看到；
+ * 生词标记是 2px 无底下划线，两者可嵌套且视觉可分。 */
+.reader-main :deep(span.note-mark) {
+  padding-bottom: 2px;
+  border-bottom: 3px solid var(--green-2);
+  border-radius: 2px 2px 0 0;
+  background: var(--green-3);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.reader-main :deep(span.note-mark:hover) {
+  background: var(--green-line);
+}
+
+.reader-main :deep(span.note-mark.note-type-collocation) {
+  border-bottom-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.reader-main :deep(span.note-mark.note-type-collocation:hover) {
+  background: var(--blue-line);
+}
+
+.reader-main :deep(span.note-mark.note-type-sentence) {
+  border-bottom-color: var(--amber);
+  background: var(--amber-soft);
+}
+
+.reader-main :deep(span.note-mark.note-type-sentence:hover) {
+  background: var(--amber-line);
+}
+
+.reader-main :deep(span.note-mark.note-type-grammar) {
+  border-bottom-style: dashed;
+  border-bottom-color: var(--amber);
+  background: var(--amber-soft);
+}
+
+.reader-main :deep(span.note-mark.note-type-grammar:hover) {
+  background: var(--amber-line);
 }
 
 .font-label {

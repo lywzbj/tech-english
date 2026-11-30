@@ -118,6 +118,10 @@ export interface TopicCreateRequest {
   world?: string
   prerequisites?: string[]
   contentMd?: string
+  /** USER（默认）或 FROM_READING；来自阅读笔记时带文章与句子溯源。 */
+  source?: 'USER' | 'FROM_READING'
+  originArticleId?: number
+  originSentence?: string
 }
 
 export interface GrammarExample {
@@ -318,6 +322,69 @@ export interface ReadingCompleteResponse {
   correct: number
   score: number
   message: string
+}
+
+// ---- 阅读笔记（短语 / 固定搭配 / 句子 / 语法点） ----
+
+export type ReadingNoteType = 'PHRASE' | 'COLLOCATION' | 'SENTENCE' | 'GRAMMAR'
+
+/** AI 解释里的一个条目：语法点 / 固定搭配 / 短语共用。 */
+export interface NotePart {
+  name: string
+  explanation?: string
+  example?: string
+  cefrLevel?: string
+}
+
+export interface NoteGrammar {
+  point: string
+  summary: string
+  cefrLevel?: string
+  explanation?: string
+}
+
+/** 后端持久化的 ai_json：source 块由服务端注入，其余分区按笔记类型出现。 */
+export interface NoteAiPayload {
+  source?: { articleId: number; articleTitle: string; selectedText: string }
+  translation?: string
+  meaning?: string
+  structure?: string
+  grammarPoints?: NotePart[]
+  collocations?: NotePart[]
+  phrases?: NotePart[]
+  grammar?: NoteGrammar
+}
+
+export interface ReadingNote {
+  id: number
+  noteType: ReadingNoteType
+  selectedText: string
+  contextText?: string | null
+  headingId?: string | null
+  headingText?: string | null
+  memo?: string | null
+  aiJson?: NoteAiPayload | null
+  promptVersion?: string | null
+  provider?: string | null
+  model?: string | null
+  grammarTopicId?: number | null
+  createdAt: string
+}
+
+export interface NoteCreateRequest {
+  noteType: ReadingNoteType
+  selectedText: string
+  contextText?: string
+  headingId?: string
+  headingText?: string
+  memo?: string
+}
+
+/** aiGenerated=false 表示笔记已保存但 AI 解释生成失败（可稍后重新生成）。 */
+export interface NoteSaveResponse {
+  note: ReadingNote
+  aiGenerated: boolean
+  aiError?: string | null
 }
 
 // ---- 阅读理解 AI 自测（抽屉内按小节生成单选题） ----

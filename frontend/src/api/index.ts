@@ -22,6 +22,8 @@ import type {
   GrammarTree,
   GrammarTreeNode,
   MeResponse,
+  NoteCreateRequest,
+  NoteSaveResponse,
   PreviewContent,
   PreviewGenerateResponse,
   PreviewGrammar,
@@ -34,6 +36,7 @@ import type {
   ReadingArticleDetail,
   ReadingCompleteResponse,
   ReadingListResponse,
+  ReadingNote,
   ReadingTag,
   ReviewResponse,
   SearchResponse,
@@ -201,6 +204,19 @@ export const readingApi = {
     http.get<QuizListResponse>(`/reading/articles/${id}/quiz`).then((r) => r.data),
   quizSubmit: (setId: number, body: { answers: { questionId: number; answer: string }[] }) =>
     http.post<QuizSubmitResponse>(`/reading/quiz/sets/${setId}/submit`, body).then((r) => r.data),
+  notes: (id: number) =>
+    http
+      .get<{ notes: ReadingNote[] }>(`/reading/articles/${id}/notes`)
+      .then((r) => r.data.notes),
+  createNote: (id: number, body: NoteCreateRequest) =>
+    http.post<NoteSaveResponse>(`/reading/articles/${id}/notes`, body).then((r) => r.data),
+  deleteNote: (noteId: number) => http.delete(`/reading/notes/${noteId}`).then(() => undefined),
+  explainNote: (noteId: number) =>
+    http.post<NoteSaveResponse>(`/reading/notes/${noteId}/explain`, null).then((r) => r.data),
+  linkGrammarTopic: (noteId: number, grammarTopicId: number) =>
+    http
+      .put<ReadingNote>(`/reading/notes/${noteId}/grammar-topic`, { grammarTopicId })
+      .then((r) => r.data),
   tags: () => http.get<ReadingTag[]>('/reading/tags').then((r) => r.data),
   createTag: (body: { name: string; sortOrder?: number }) =>
     http.post<ReadingTag>('/reading/tags', body).then((r) => r.data),

@@ -16,6 +16,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,6 +38,36 @@ class AiGatewayTest {
         assertThat(response.explanation()).isNotBlank();
         assertThat(response.grammarPoints()).hasSize(2);
         assertThat(response.vocabulary()).hasSize(2);
+    }
+
+    @Test
+    void mockModelProducesUsableNoteExplanation() {
+        AiCallLogRepository repository = mock(AiCallLogRepository.class);
+        AiGateway gateway = gateway(new AiProperties(), new MockChatModel(objectMapper), repository);
+
+        NoteDtos.NoteExplainResponse response = gateway.explainNote(1L, Map.of(
+                "noteType", "SENTENCE",
+                "text", "The cache that was invalidated doubled the read latency.",
+                "context", "Scaling Redis"));
+
+        assertThat(response.provider()).isEqualTo("mock");
+        assertThat(response.promptVersion()).isEqualTo("note-explain-v1");
+        assertThat(response.payload()).isNotNull();
+        assertThat(response.payload().structure()).isNotBlank();
+        assertThat(response.payload().grammarPoints()).isNotEmpty();
+        assertThat(response.payload().collocations()).isNotEmpty();
+        assertThat(response.payload().grammar().point()).isNotBlank();
+    }
+
+    @Test
+    void noteExplanationFailsLoudlyWhenStructuredOutputIsBroken() {
+        AiCallLogRepository repository = mock(AiCallLogRepository.class);
+        AiGateway gateway = gateway(new AiProperties(), new StubChatModel("not json", 10, 5), repository);
+
+        assertThatThrownBy(() -> gateway.explainNote(1L, Map.of(
+                "noteType", "PHRASE", "text", "take advantage of", "context", "")))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("笔记");
     }
 
     @Test

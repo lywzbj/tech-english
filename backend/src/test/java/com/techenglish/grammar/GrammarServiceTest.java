@@ -380,7 +380,7 @@ class GrammarServiceTest {
 
         GrammarDtos.TreeNodeDto node = service.createTopic(1L, new GrammarDtos.TopicCreateRequest(
                 "Gerunds", "动名词", "doing 作主语或宾语。", "b1", "Foundations", null,
-                List.of("sentence-basics"), null, null));
+                List.of("sentence-basics"), null, null, null, null, null));
 
         assertThat(node.slug()).isEqualTo("gerunds");
         assertThat(node.source()).isEqualTo("USER");
@@ -402,15 +402,55 @@ class GrammarServiceTest {
         when(topicRepository.existsBySlugAndDeleted("articles", 0)).thenReturn(true);
         ApiException duplicate = catchThrowableOfType(() -> service.createTopic(1L,
                 new GrammarDtos.TopicCreateRequest("articles", "dup", "s", null, null, null,
-                        null, null, null)), ApiException.class);
+                        null, null, null, null, null, null)), ApiException.class);
         assertThat(duplicate.getCode()).isEqualTo("SLUG_EXISTS");
 
         when(topicRepository.existsBySlugAndDeleted("gerunds", 0)).thenReturn(false);
         when(topicRepository.findByPublishedTrueOrderByWorldOrderAscSortOrderAsc()).thenReturn(List.of(topic));
         ApiException unknown = catchThrowableOfType(() -> service.createTopic(1L,
                 new GrammarDtos.TopicCreateRequest("gerunds", "动名词", "s", null, null, null,
-                        List.of("no-such-topic"), null, null)), ApiException.class);
+                        List.of("no-such-topic"), null, null, null, null, null)), ApiException.class);
         assertThat(unknown.getCode()).isEqualTo("UNKNOWN_PREREQUISITE");
+    }
+
+    @Test
+    void createTopicFromReadingKeepsArticleAndSentenceProvenance() {
+        List<GrammarTopic> published = new ArrayList<>(List.of(topic));
+        when(topicRepository.existsBySlugAndDeleted("relative-clauses", 0)).thenReturn(false);
+        when(topicRepository.findByPublishedTrueOrderByWorldOrderAscSortOrderAsc()).thenReturn(published);
+        when(topicRepository.save(any(GrammarTopic.class))).thenAnswer(call -> {
+            GrammarTopic entity = call.getArgument(0);
+            entity.setId(9L);
+            published.add(entity);
+            return entity;
+        });
+        when(edgeRepository.findByDeleted(0)).thenReturn(new ArrayList<>());
+        when(lessonRepository.save(any(GrammarLesson.class))).thenAnswer(call -> call.getArgument(0));
+        when(progressRepository.findByUserId(1L)).thenReturn(List.of());
+
+        GrammarDtos.TreeNodeDto node = service.createTopic(1L, new GrammarDtos.TopicCreateRequest(
+                "relative-clauses", "定语从句", "that/which 引导的从句修饰名词。", "B1", null, null,
+                null, null, null, "FROM_READING", 42L,
+                "The cache that was invalidated doubled the read latency."));
+
+        assertThat(node.source()).isEqualTo("FROM_READING");
+        assertThat(node.originArticleId()).isEqualTo(42L);
+        assertThat(node.originSentence()).contains("The cache that was invalidated");
+    }
+
+    @Test
+    void createTopicRejectsInvalidSourceAndMissingReadingOrigin() {
+        when(topicRepository.existsBySlugAndDeleted("bad-source", 0)).thenReturn(false);
+        ApiException invalid = catchThrowableOfType(() -> service.createTopic(1L,
+                new GrammarDtos.TopicCreateRequest("bad-source", "bad", "s", null, null, null,
+                        null, null, null, "AI_PROPOSED", null, null)), ApiException.class);
+        assertThat(invalid.getCode()).isEqualTo("INVALID_SOURCE");
+
+        when(topicRepository.existsBySlugAndDeleted("no-origin", 0)).thenReturn(false);
+        ApiException missingOrigin = catchThrowableOfType(() -> service.createTopic(1L,
+                new GrammarDtos.TopicCreateRequest("no-origin", "no origin", "s", null, null, null,
+                        null, null, null, "FROM_READING", null, "a sentence")), ApiException.class);
+        assertThat(missingOrigin.getCode()).isEqualTo("ORIGIN_REQUIRED");
     }
 
     // ---------- wrong-answer re-practice + proficiency-gated boss entry ----------

@@ -28,6 +28,7 @@ public class ReadingController {
     private final ReadingPreviewService previewService;
     private final ReadingVocabService vocabService;
     private final ReadingQuizService quizService;
+    private final ReadingNoteService noteService;
 
     @GetMapping("/articles")
     public ReadingDtos.ArticleListResponse list(@AuthenticationPrincipal AuthUser user,
@@ -151,5 +152,40 @@ public class ReadingController {
                                                   @PathVariable Long setId,
                                                   @Valid @RequestBody QuizDtos.QuizSubmitRequest request) {
         return quizService.submit(user.id(), setId, request);
+    }
+
+    /** 本篇阅读笔记（短语 / 固定搭配 / 句子 / 语法点）。 */
+    @GetMapping("/articles/{id}/notes")
+    public ReadingNoteDtos.NoteListResponse listNotes(@AuthenticationPrincipal AuthUser user,
+                                                      @PathVariable Long id) {
+        return noteService.list(user.id(), id);
+    }
+
+    /** 保存笔记：AI 解释生成失败时笔记仍落库，响应标记 aiGenerated=false。 */
+    @PostMapping("/articles/{id}/notes")
+    public ReadingNoteDtos.NoteSaveResponse createNote(@AuthenticationPrincipal AuthUser user,
+                                                       @PathVariable Long id,
+                                                       @Valid @RequestBody ReadingNoteDtos.NoteCreateRequest request) {
+        return noteService.create(user.id(), id, request);
+    }
+
+    /** 为一条没有 AI 解释（或想重试）的笔记重新生成结构化解释。 */
+    @PostMapping("/notes/{noteId}/explain")
+    public ReadingNoteDtos.NoteSaveResponse regenerateNoteExplain(@AuthenticationPrincipal AuthUser user,
+                                                                  @PathVariable Long noteId) {
+        return noteService.regenerateExplain(user.id(), noteId);
+    }
+
+    @DeleteMapping("/notes/{noteId}")
+    public void deleteNote(@AuthenticationPrincipal AuthUser user, @PathVariable Long noteId) {
+        noteService.delete(user.id(), noteId);
+    }
+
+    /** 语法点笔记挂接语法闯关节点后回填 id，面板据此显示「已加入」。 */
+    @PutMapping("/notes/{noteId}/grammar-topic")
+    public ReadingNoteDtos.NoteDto linkNoteGrammarTopic(@AuthenticationPrincipal AuthUser user,
+                                                        @PathVariable Long noteId,
+                                                        @Valid @RequestBody ReadingNoteDtos.NoteGrammarLinkRequest request) {
+        return noteService.linkGrammarTopic(user.id(), noteId, request.grammarTopicId());
     }
 }

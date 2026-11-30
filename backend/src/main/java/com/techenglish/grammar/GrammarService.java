@@ -269,6 +269,16 @@ public class GrammarService {
         if (!CEFR_LEVELS.contains(cefrLevel)) {
             throw ApiException.badRequest("INVALID_CEFR", "CEFR 等级只能是 A1/A2/B1/B2/C1/C2");
         }
+        // Reading notes create their grammar point straight in the tree; provenance is
+        // kept on the topic so the tree can show where the knowledge point came from.
+        String source = request.source() == null || request.source().isBlank()
+                ? "USER" : request.source().trim().toUpperCase(Locale.ROOT);
+        if (!List.of("USER", "FROM_READING").contains(source)) {
+            throw ApiException.badRequest("INVALID_SOURCE", "知识点来源只能是 USER 或 FROM_READING");
+        }
+        if ("FROM_READING".equals(source) && request.originArticleId() == null) {
+            throw ApiException.badRequest("ORIGIN_REQUIRED", "来自阅读的知识点必须提供来源文章");
+        }
         List<GrammarTopic> published = topicRepository.findByPublishedTrueOrderByWorldOrderAscSortOrderAsc();
         Map<String, GrammarTopic> bySlug = published.stream()
                 .collect(Collectors.toMap(GrammarTopic::getSlug, Function.identity()));
@@ -305,7 +315,12 @@ public class GrammarService {
         topic.setPrerequisites(writeJson(prereqSlugs));
         topic.setSortOrder(sortOrder);
         topic.setPublished(true);
-        topic.setSource("USER");
+        topic.setSource(source);
+        if ("FROM_READING".equals(source)) {
+            topic.setOriginArticleId(request.originArticleId());
+            topic.setOriginSentence(request.originSentence() == null || request.originSentence().isBlank()
+                    ? null : request.originSentence().trim());
+        }
         topic = topicRepository.save(topic);
         for (String prereqSlug : prereqSlugs) {
             edgeRepository.save(GrammarTopicEdge.prerequisite(topic.getId(), bySlug.get(prereqSlug).getId()));

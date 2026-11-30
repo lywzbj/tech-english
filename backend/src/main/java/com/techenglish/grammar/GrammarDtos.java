@@ -87,7 +87,12 @@ public final class GrammarDtos {
             Integer worldOrder,
             @Size(max = 6) List<@Size(max = 80) String> prerequisites,
             @Size(max = 20000) String contentMd,
-            List<ExampleDto> examples
+            List<ExampleDto> examples,
+            /** USER (default) or FROM_READING; other values are rejected. */
+            @Size(max = 20) String source,
+            /** FROM_READING only: the article and sentence the note came from. */
+            Long originArticleId,
+            @Size(max = 2000) String originSentence
     ) {
     }
 

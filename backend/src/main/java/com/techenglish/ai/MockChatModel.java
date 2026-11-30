@@ -46,6 +46,7 @@ public class MockChatModel implements ChatModel {
             case "vocab-judge" -> judgeJson();
             case "vocab-scan" -> scanJson();
             case "question-gen" -> questionGenJson();
+            case "note-explain" -> noteExplainJson();
             default -> responseJson();
         };
         return new ChatResponse(List.of(new Generation(new AssistantMessage(json))));
@@ -161,6 +162,48 @@ public class MockChatModel implements ChatModel {
             return objectMapper.writeValueAsString(result);
         } catch (Exception ex) {
             throw new IllegalStateException("Could not build mock AI quiz questions", ex);
+        }
+    }
+
+    /** Canned structured note explanation (task marker "note-explain"). */
+    private String noteExplainJson() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("translation", "演示模式：配置 AI_API_KEY 后会给出这句在本文语境中的自然中文翻译。");
+        result.put("meaning", "演示模式：配置 AI_API_KEY 后会给出这个短语在本文语境中的准确释义。");
+        result.put("structure", "演示模式：这里会拆解句子主干（主语 + 谓语 + 宾语）以及从句、修饰成分各自挂在哪里。");
+        result.put("grammarPoints", List.of(
+                Map.of("name", "定语从句", "explanation", "演示条目：that/which 引导的从句修饰前面的名词，先找先行词再读从句。",
+                        "example", "The cache that was invalidated doubled the read latency.",
+                        "cefrLevel", "B1"),
+                Map.of("name", "被动语态", "explanation", "演示条目：be + 过去分词，强调动作承受者而不是执行者；技术文章里常用于描述系统行为。",
+                        "example", "The index is rebuilt after every deployment.",
+                        "cefrLevel", "A2")
+        ));
+        result.put("collocations", List.of(
+                Map.of("name", "take advantage of", "explanation", "利用；趁…的机会。技术语境常指利用某项机制或特性。",
+                        "example", "Teams take advantage of caching to cut tail latency.",
+                        "cefrLevel", "B1"),
+                Map.of("name", "trade off", "explanation", "权衡；以一方代价换取另一方收益。",
+                        "example", "You trade off consistency for availability in this design.",
+                        "cefrLevel", "B2")
+        ));
+        result.put("phrases", List.of(
+                Map.of("name", "in terms of", "explanation", "就…而言；从…角度。",
+                        "example", "In terms of throughput, the new pool performs better.",
+                        "cefrLevel", "B1"),
+                Map.of("name", "fall back to", "explanation", "退回到（更慢或更简单的方案）；降级。",
+                        "example", "The planner falls back to a full scan when the index is missing.",
+                        "cefrLevel", "B1")
+        ));
+        result.put("grammar", Map.of(
+                "point", "定语从句",
+                "summary", "演示模式：用从句修饰名词，让一句话承载更多信息。",
+                "cefrLevel", "B1",
+                "explanation", "演示条目：先定位先行词，再判断从句缺主语还是缺宾语，最后把从句挂回名词后面理解。"));
+        try {
+            return objectMapper.writeValueAsString(result);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Could not build mock AI note explanation", ex);
         }
     }
 
