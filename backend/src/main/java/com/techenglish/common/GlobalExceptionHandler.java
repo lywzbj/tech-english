@@ -24,6 +24,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApi(ApiException ex) {
+        // 5xx is a server-side/dependency failure and must leave a file trail
+        // (traceId rides in the log pattern); 4xx are client noise at debug.
+        if (ex.getStatus().is5xxServerError()) {
+            log.error("API error {} [{}]: {}", ex.getStatus().value(), ex.getCode(), ex.getMessage(), ex);
+        } else {
+            log.debug("API error {} [{}]: {}", ex.getStatus().value(), ex.getCode(), ex.getMessage());
+        }
         return build(ex.getStatus(), ex.getCode(), ex.getMessage(), null);
     }
 

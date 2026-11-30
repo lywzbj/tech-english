@@ -28,6 +28,7 @@ public class Question extends BaseEntity {
 
     public static final String DOMAIN_GRAMMAR = "GRAMMAR";
     public static final String DOMAIN_READING = "READING";
+    public static final String DOMAIN_EXAM = "EXAM";
 
     /** Key scheme for legacy grammar seed questions materialised from grammar_lesson.exercises_json. */
     public static String seedKey(Long topicId, String legacyId) {
@@ -53,7 +54,7 @@ public class Question extends BaseEntity {
     @Column(name = "quiz_set_id")
     private Long quizSetId;
 
-    /** MCQ / TRANSFORM / TRANSLATE / PRODUCE / TRUE_FALSE / HEADING / SHORT_ANSWER. */
+    /** MCQ / TRANSFORM / TRANSLATE / PRODUCE / TRUE_FALSE / HEADING / SHORT_ANSWER / FILL_BLANK / WRITING / CLOZE / READING. */
     @Column(name = "question_type", nullable = false, length = 20)
     private String type;
 
@@ -81,11 +82,22 @@ public class Question extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String explanation;
 
+    /** 复合题（CLOZE/READING）的共享材料：完形短文或阅读文章原文；其余题型为 null。 */
+    @Column(columnDefinition = "TEXT")
+    private String material;
+
+    /**
+     * 复合题的小题 JSON 数组 {@code [{stem,options,answer,explanation,score}]}；
+     * options 为空数组 = 填空型小题。其余题型为 null。
+     */
+    @Column(name = "sub_questions_json", columnDefinition = "TEXT")
+    private String subQuestionsJson;
+
     /** JSON array aligned with options: one Chinese note per option. */
     @Column(name = "option_notes_json", columnDefinition = "TEXT")
     private String optionNotesJson;
 
-    /** SEED | AI — how this row entered the bank. */
+    /** SEED | AI | IMPORT — how this row entered the bank (IMPORT: exam-paper Word import, AI-formatted). */
     @Column(nullable = false, length = 20)
     private String source;
 

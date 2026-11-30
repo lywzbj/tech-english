@@ -12,6 +12,7 @@ import {
   Setting,
   Share,
   SwitchButton,
+  Tickets,
   Trophy,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
@@ -27,6 +28,7 @@ const primary = [
   { name: 'grammar', label: '语法闯关', icon: Trophy, to: '/grammar' },
   { name: 'grammar-tree', label: '知识树', icon: Share, to: '/grammar/tree' },
   { name: 'review', label: '到期复习', icon: Collection, to: '/review' },
+  { name: 'exams', label: '试卷', icon: Tickets, to: '/exams' },
   { name: 'reading', label: '阅读实验室', icon: Reading, to: '/reading' },
   { name: 'reading-tags', label: '标签管理', icon: PriceTag, to: '/reading/tags' },
   { name: 'vocabulary', label: '我的词汇', icon: Notebook, to: '/vocabulary' },
@@ -39,6 +41,8 @@ const target = computed(() => auth.profile?.targetBand?.toFixed(1) ?? '—')
 function active(name: string) {
   if (name === 'grammar') return route.name === 'grammar' || route.name === 'grammar-lesson'
   if (name === 'reading') return route.name === 'reading' || route.name === 'reading-detail'
+  if (name === 'exams')
+    return ['exams', 'exam-detail', 'exam-practice', 'exam-attempt'].includes(String(route.name))
   return route.name === name
 }
 

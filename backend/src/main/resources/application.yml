@@ -34,6 +34,11 @@ spring:
   jackson:
     time-zone: UTC
     default-property-inclusion: non_null
+  # 试卷 Word 导入上传的 .docx 上限。
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
 
 server:
   port: 8080
@@ -82,6 +87,8 @@ app:
       preview: ${AI_PROMPT_VERSION_PREVIEW:v1}
       vocab-judge: ${AI_PROMPT_VERSION_VOCAB_JUDGE:v1}
       vocab-scan: ${AI_PROMPT_VERSION_VOCAB_SCAN:v1}
+      exam-import: ${AI_PROMPT_VERSION_EXAM_IMPORT:v2}
+      exam-grade: ${AI_PROMPT_VERSION_EXAM_GRADE:v1}
   vector:
     enabled: ${VECTOR_ENABLED:true}
     dimension: ${EMBEDDING_DIMENSION:384}
@@ -95,6 +102,18 @@ app:
     max-results: 20
 
 logging:
+  # 日志落盘:相对启动目录(backend/)写入 logs/tech-english.log,按大小+天滚动。
+  # 排查线上问题时用响应里的 traceId 直接 grep 该文件。生产可设 LOG_FILE 指向固定路径。
+  file:
+    name: ${LOG_FILE:logs/tech-english.log}
+  logback:
+    rollingpolicy:
+      max-file-size: 20MB
+      max-history: 30
+      total-size-cap: 1GB
+  pattern:
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} %5p [%X{traceId:-}] [%t] %-40logger{39} : %m%n%wEx"
+    console: "%clr(%d{HH:mm:ss.SSS}){faint} %clr(%5p) %clr([%X{traceId:-}]){faint} %clr(---){faint} %clr([%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %m%n%wEx"
   level:
     com.techenglish: INFO
     # AI 调用模块级别。开发默认 TRACE：控制台打印完整 system/user 提示词、模型原始回复

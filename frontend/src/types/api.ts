@@ -576,3 +576,174 @@ export interface VocabularyBatchResponse {
   alreadyInDeck: number
   results: VocabularyBatchItemResult[]
 }
+
+/* ---------- 试卷模块 ---------- */
+
+export interface ExamTagOption {
+  value: string
+  label: string
+}
+
+export interface ExamPaperSummary {
+  id: number
+  name: string
+  tag: string
+  tagLabel: string
+  durationMinutes: number
+  totalScore: number
+  questionCount: number
+  updatedAt: string
+  attemptCount: number
+  bestScore: number | null
+}
+
+export interface ExamQuestionCard {
+  id: number
+  questionKey: string
+  type: string
+  prompt: string
+  options: string[]
+  score: number
+  sortOrder: number
+  material?: string | null
+  subQuestions?: ExamSubQuestionView[]
+}
+
+/** 复合题小题的展示形态(服务端已剥离答案)。options 为空 = 填空型小题。 */
+export interface ExamSubQuestionView {
+  stem: string
+  options: string[]
+}
+
+/** 复合题(CLOZE/READING)小题:一篇材料 + 若干小题。 */
+export interface ExamSubQuestionDraft {
+  stem: string
+  options: string[]
+  answer: string
+  explanation: string
+  score: number
+}
+
+export interface ExamAttemptSummary {
+  id: number
+  startedAt: string
+  submittedAt: string | null
+  status: string
+  score: number | null
+  totalScore: number
+  overtime: boolean
+  questionCount: number
+}
+
+export interface ExamPaperDetail {
+  id: number
+  name: string
+  tag: string
+  tagLabel: string
+  durationMinutes: number
+  totalScore: number
+  createdAt: string
+  questions: ExamQuestionCard[]
+  attempts: ExamAttemptSummary[]
+}
+
+export interface ExamPaperRequest {
+  name: string
+  tag: string
+  durationMinutes: number
+}
+
+/** 一道 AI 解析出的草稿题（审核页可编辑，确认后入库）。 */
+export interface ExamDraftItem {
+  tempId: number | null
+  type: string
+  prompt: string
+  options: string[]
+  answer: string
+  explanation: string
+  score: number
+  warnings: string[]
+  /** 复合题：共享材料原文。 */
+  material?: string
+  /** 复合题：小题列表(含答案与分值)，小节总分 = Σ小题分。 */
+  subQuestions?: ExamSubQuestionDraft[]
+}
+
+export interface ExamImportDraft {
+  provider: string
+  model: string
+  promptVersion: string
+  textChars: number
+  chunks: number
+  questions: ExamDraftItem[]
+}
+
+export interface ExamSaveResponse {
+  paper: ExamPaperDetail
+  added: number
+}
+
+export interface ExamStartQuestion {
+  id: number
+  type: string
+  prompt: string
+  options: string[]
+  score: number
+  material?: string | null
+  subQuestions?: ExamSubQuestionView[]
+}
+
+export interface ExamStartResponse {
+  attemptId: number
+  paperId: number
+  paperName: string
+  tagLabel: string
+  durationMinutes: number
+  totalScore: number
+  startedAt: string
+  deadline: string
+  questions: ExamStartQuestion[]
+}
+
+export interface ExamResultItem {
+  questionId: number
+  type: string
+  prompt: string
+  options: string[]
+  yourAnswer: string
+  correctAnswer: string
+  correct: boolean | null
+  score: number
+  maxScore: number
+  feedback: string
+  explanation: string
+  judgedBy: string
+  material?: string | null
+  subResults?: ExamSubResult[]
+}
+
+/** 复合题逐小题判分明细。 */
+export interface ExamSubResult {
+  stem: string
+  options: string[]
+  yourAnswer: string
+  correctAnswer: string
+  correct: boolean
+  score: number
+  maxScore: number
+  explanation: string
+}
+
+export interface ExamSubmitResponse {
+  attemptId: number
+  paperId: number
+  paperName: string
+  tagLabel: string
+  status: string
+  score: number
+  totalScore: number
+  overtime: boolean
+  elapsedSeconds: number | null
+  submittedAt: string | null
+  results: ExamResultItem[]
+}

@@ -39,12 +39,13 @@ class PromptRegistryTest {
                 Map.entry("processed", "latency"), Map.entry("items", "[]"),
                 Map.entry("techStack", "Java, backend APIs"), Map.entry("difficulty", "B1"),
                 Map.entry("sectionTitle", "How caching works"),
-                Map.entry("sectionContent", "Caching keeps hot objects in memory."));
+                Map.entry("sectionContent", "Caching keeps hot objects in memory."),
+                Map.entry("paperName", "Unit 3 测试卷"));
 
         assertThat(registry.purposes())
                 .containsExactlyInAnyOrder("explain", "grammar-explain", "writing-review",
                         "question-gen", "exercise-gen", "exercise-judge", "ability-assess",
-                        "preview", "vocab-judge", "vocab-scan");
+                        "preview", "vocab-judge", "vocab-scan", "exam-import", "exam-grade");
 
         for (String purpose : registry.purposes()) {
             assertThat(registry.systemPrompt(purpose))

@@ -28,6 +28,14 @@ public class AiGateway {
     private static final String PURPOSE_QUESTION_GEN = "question-gen";
     private static final String PURPOSE_EXERCISE_GEN = "exercise-gen";
     private static final String PURPOSE_EXERCISE_JUDGE = "exercise-judge";
+    private static final String PURPOSE_EXAM_IMPORT = "exam-import";
+    private static final String PURPOSE_EXAM_GRADE = "exam-grade";
+    /**
+     * Output budget for the exam purposes, independent of the global (often small) default.
+     * Generous on purpose: a dense chunk (e.g. 10 MCQs with explanations) can run past 3000
+     * tokens, and one truncated reply used to fail the whole paper import.
+     */
+    private static final int EXAM_OUTPUT_TOKENS = 20_000;
     private static final double TEMPERATURE = 0.2;
     private static final Logger log = LoggerFactory.getLogger(AiGateway.class);
 
@@ -41,6 +49,8 @@ public class AiGateway {
     private final StructuredOutputConverter<QuizDtos.QuestionGenPayload> questionGenConverter;
     private final StructuredOutputConverter<GrammarGenDtos.ExerciseGenPayload> exerciseGenConverter;
     private final StructuredOutputConverter<GrammarGenDtos.JudgePayload> exerciseJudgeConverter;
+    private final StructuredOutputConverter<ExamDtos.ExamImportPayload> examImportConverter;
+    private final StructuredOutputConverter<ExamDtos.ExamGradePayload> examGradeConverter;
     private final AiCallLogRepository aiCallLogRepository;
 
     public AiGateway(AiProperties properties, ChatClient aiChatClient, PromptRegistry promptRegistry,
@@ -62,6 +72,10 @@ public class AiGateway {
                 new BeanOutputConverter<>(GrammarGenDtos.ExerciseGenPayload.class, objectMapper));
         this.exerciseJudgeConverter = new TolerantConverter<>(
                 new BeanOutputConverter<>(GrammarGenDtos.JudgePayload.class, objectMapper));
+        this.examImportConverter = new TolerantConverter<>(
+                new BeanOutputConverter<>(ExamDtos.ExamImportPayload.class, objectMapper));
+        this.examGradeConverter = new TolerantConverter<>(
+                new BeanOutputConverter<>(ExamDtos.ExamGradePayload.class, objectMapper));
         this.aiCallLogRepository = aiCallLogRepository;
     }
 
@@ -275,6 +289,33 @@ public class AiGateway {
     }
 
     /**
+     * Turns one text section of an uploaded exam paper into draft questions.
+     * Strict like the other generators: half-parsed output is a retry error, and
+     * nothing is persisted here — the exam service validates every item and the
+     * learner approves the set before it enters the bank.
+     */
+    public ExamDtos.ExamImportResponse parseExamQuestions(Long userId, Map<String, String> vars) {
+        // Question JSON for one paper section runs long (prompt + options + explanation per
+        // item); the shared 1200-token default truncates it, so this purpose gets its own budget.
+        ExamDtos.ExamImportPayload payload = callStructured(PURPOSE_EXAM_IMPORT, userId, vars,
+                examImportConverter, "AI 试卷解析失败，请重试", EXAM_OUTPUT_TOKENS);
+        return new ExamDtos.ExamImportResponse(providerName(), properties.getModel(),
+                promptRegistry.versionLabel(PURPOSE_EXAM_IMPORT),
+                payload.questions() == null ? List.of() : payload.questions());
+    }
+
+    /**
+     * Scores the subjective items of one exam submission in a single call.
+     * {@code vars} carries {@code items} (a JSON array of
+     * index/type/prompt/reference/maxScore/answer). Verdicts come back as-is; the
+     * exam service matches them by {@code index} and clamps to the item's scale.
+     */
+    public ExamDtos.ExamGradePayload gradeExamAnswers(Long userId, Map<String, String> vars) {
+        return callStructured(PURPOSE_EXAM_GRADE, userId, vars,
+                examGradeConverter, "AI 评分失败，请稍后重试", EXAM_OUTPUT_TOKENS);
+    }
+
+    /**
      * Shared strict structured-output call for purposes whose whole value is the
      * parsed payload (guess verdicts, missed-word lists). Unlike explain(), a null
      * payload is a hard error here: half-broken verdicts or word lists must never
@@ -282,6 +323,13 @@ public class AiGateway {
      */
     private <T> T callStructured(String purpose, Long userId, Map<String, String> vars,
                                  StructuredOutputConverter<T> converter, String failMessage) {
+        return callStructured(purpose, userId, vars, converter, failMessage, properties.getMaxOutputTokens());
+    }
+
+    /** Same strict path, with a per-purpose output-token budget (exam calls need more). */
+    private <T> T callStructured(String purpose, Long userId, Map<String, String> vars,
+                                 StructuredOutputConverter<T> converter, String failMessage,
+                                 int maxOutputTokens) {
         String provider = providerName();
         String systemPrompt = promptRegistry.systemPrompt(purpose);
         String userPrompt = promptRegistry.render(purpose, vars);
@@ -300,7 +348,7 @@ public class AiGateway {
             ResponseEntity<ChatResponse, T> response = aiChatClient.prompt()
                     .system(systemPrompt)
                     .user(userPrompt)
-                    .options(chatOptions())
+                    .options(chatOptions(maxOutputTokens))
                     .call()
                     .responseEntity(converter);
             ChatResponse chatResponse = response.getResponse();
@@ -336,10 +384,14 @@ public class AiGateway {
     }
 
     private ChatOptions chatOptions() {
+        return chatOptions(properties.getMaxOutputTokens());
+    }
+
+    private ChatOptions chatOptions(int maxOutputTokens) {
         return OpenAiChatOptions.builder()
                 .model(properties.getModel())
                 .temperature(TEMPERATURE)
-                .maxTokens(properties.getMaxOutputTokens())
+                .maxTokens(maxOutputTokens)
                 .responseFormat(ResponseFormat.builder().type(ResponseFormat.Type.JSON_OBJECT).build())
                 .build();
     }

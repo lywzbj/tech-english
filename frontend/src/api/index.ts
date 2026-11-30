@@ -6,6 +6,15 @@ import type {
   AuthResponse,
   BossDrawResponse,
   Dashboard,
+  ExamDraftItem,
+  ExamImportDraft,
+  ExamPaperDetail,
+  ExamPaperRequest,
+  ExamPaperSummary,
+  ExamSaveResponse,
+  ExamStartResponse,
+  ExamSubmitResponse,
+  ExamTagOption,
   DueVocabResponse,
   GrammarLesson,
   GrammarPath,
@@ -78,6 +87,39 @@ export const grammarApi = {
   tree: () => http.get<GrammarTree>('/grammar/tree').then((r) => r.data),
   createTopic: (body: TopicCreateRequest) =>
     http.post<GrammarTreeNode>('/grammar/topics', body).then((r) => r.data),
+}
+
+export const examsApi = {
+  tags: () => http.get<ExamTagOption[]>('/exams/tags').then((r) => r.data),
+  list: () => http.get<ExamPaperSummary[]>('/exams').then((r) => r.data),
+  create: (body: ExamPaperRequest) =>
+    http.post<ExamPaperSummary>('/exams', body).then((r) => r.data),
+  detail: (id: number) => http.get<ExamPaperDetail>(`/exams/${id}`).then((r) => r.data),
+  update: (id: number, body: ExamPaperRequest) =>
+    http.put<ExamPaperSummary>(`/exams/${id}`, body).then((r) => r.data),
+  remove: (id: number) => http.delete(`/exams/${id}`).then(() => undefined),
+  removeQuestion: (id: number, questionId: number) =>
+    http.delete<ExamPaperDetail>(`/exams/${id}/questions/${questionId}`).then((r) => r.data),
+  /** Word → AI 抽题：多段调用模型，超时给足 5 分钟。 */
+  importDocx: (id: number, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return http
+      .post<ExamImportDraft>(`/exams/${id}/import-docx`, form, { timeout: 300_000 })
+      .then((r) => r.data)
+  },
+  saveQuestions: (id: number, questions: ExamDraftItem[]) =>
+    http
+      .post<ExamSaveResponse>(`/exams/${id}/questions`, { questions }, { timeout: 60_000 })
+      .then((r) => r.data),
+  start: (id: number) => http.post<ExamStartResponse>(`/exams/${id}/start`, null).then((r) => r.data),
+  /** 提交后主观题由 AI 评分，超时同样放宽。 */
+  submit: (attemptId: number, answers: { questionId: number; answer: string }[]) =>
+    http
+      .post<ExamSubmitResponse>(`/exams/attempts/${attemptId}/submit`, { answers }, { timeout: 180_000 })
+      .then((r) => r.data),
+  attemptDetail: (attemptId: number) =>
+    http.get<ExamSubmitResponse>(`/exams/attempts/${attemptId}`).then((r) => r.data),
 }
 
 export const vocabularyApi = {

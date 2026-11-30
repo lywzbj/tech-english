@@ -1,0 +1,501 @@
+package com.techenglish.exam;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.techenglish.ai.AiGateway;
+import com.techenglish.ai.ExamDtos;
+import com.techenglish.common.ApiException;
+import com.techenglish.question.Question;
+import com.techenglish.question.QuestionAttempt;
+import com.techenglish.question.QuestionAttemptRepository;
+import com.techenglish.question.QuestionRepository;
+import com.techenglish.question.QuestionType;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Closing a sitting: deadline check, per-question grading and settlement.
+ *
+ * <p>Objective items (MCQ / TRUE_FALSE / FILL_BLANK) are scored locally against
+ * the bank answer — fill-blank answers accept {@code ~}-separated variants.
+ * Composite items (CLOZE / READING) grade sub-question by sub-question with
+ * partial credit; the user answer and the per-sub breakdown ride in JSON inside
+ * {@code exam_attempt_question.answer}/{@code feedback}.
+ * Subjective items (WRITING) are graded by the model on their own 0..maxScore
+ * scale in one batch call outside the database transaction; a missing verdict
+ * degrades to 0 points with an explicit note, mirroring the grammar judge.
+ */
+@Service
+@RequiredArgsConstructor
+public class ExamGradingService {
+
+    /** Wall-clock slack over the deadline before a submission is refused. */
+    private static final int GRACE_SECONDS = 60;
+    /** Score ratio at or above which an AI-graded item counts as correct in the attempt log. */
+    private static final BigDecimal PASS_RATIO = new BigDecimal("0.6");
+    /** Variants of an accepted fill-blank answer. */
+    private static final String ANSWER_SEPARATOR = "~";
+
+    private final ExamAttemptRepository attemptRepository;
+    private final ExamAttemptQuestionRepository attemptQuestionRepository;
+    private final ExamPaperRepository paperRepository;
+    private final ExamPaperQuestionRepository linkRepository;
+    private final QuestionRepository questionRepository;
+    private final QuestionAttemptRepository questionAttemptRepository;
+    private final AiGateway aiGateway;
+    private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
+
+    public ExamApiDtos.SubmitResponse submit(Long userId, Long attemptId, ExamApiDtos.SubmitRequest request) {
+        ExamAttempt attempt = attemptRepository.findByIdAndUserIdAndDeleted(attemptId, userId, 0)
+                .orElseThrow(() -> ApiException.notFound("EXAM_ATTEMPT_NOT_FOUND", "作答记录不存在"));
+        if (!ExamAttempt.STATUS_IN_PROGRESS.equals(attempt.getStatus())) {
+            throw ApiException.conflict("EXAM_ALREADY_SUBMITTED", "这份作答已经提交并判分");
+        }
+        ExamPaper paper = paperRepository.findByIdAndUserIdAndDeleted(attempt.getExamPaperId(), userId, 0)
+                .orElseThrow(() -> ApiException.notFound("EXAM_NOT_FOUND", "试卷不存在"));
+
+        Instant now = Instant.now();
+        long durationSeconds = paper.getDurationMinutes() * 60L;
+        long elapsed = now.getEpochSecond() - attempt.getStartedAt().getEpochSecond();
+        if (elapsed > durationSeconds + GRACE_SECONDS) {
+            throw ApiException.badRequest("EXAM_TIME_UP", "答题时间已结束且超过宽限期，无法判分；请重新开始一份作答");
+        }
+
+        List<ExamPaperQuestion> links =
+                linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(paper.getId(), 0);
+        Map<Long, Question> questions = links.isEmpty() ? Map.of()
+                : questionRepository.findAllById(links.stream().map(ExamPaperQuestion::getQuestionId).toList())
+                        .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
+        Map<Long, String> submitted = new HashMap<>();
+        for (ExamApiDtos.AnswerItem item : request.answers()) {
+            submitted.put(item.questionId(), item.answer() == null ? "" : item.answer());
+        }
+
+        // Grade in paper order; queue non-blank subjective items for the AI batch.
+        List<GradedItem> graded = new ArrayList<>();
+        List<GradedItem> forAi = new ArrayList<>();
+        for (ExamPaperQuestion link : links) {
+            Question question = questions.get(link.getQuestionId());
+            if (question == null) {
+                continue;
+            }
+            String answer = submitted.getOrDefault(link.getQuestionId(), "").trim();
+            GradedItem item = new GradedItem(link, question, answer);
+            if (QuestionType.isComposite(question.getType())) {
+                gradeComposite(item);
+            } else if (QuestionType.isSubjective(question.getType())) {
+                if (answer.isBlank()) {
+                    item.score = BigDecimal.ZERO;
+                    item.correct = false;
+                    item.judgedBy = ExamAttemptQuestion.JUDGED_BY_AI;
+                    item.feedback = "未作答，本题按 0 分计。";
+                } else {
+                    item.judgedBy = ExamAttemptQuestion.JUDGED_BY_AI;
+                    forAi.add(item);
+                }
+            } else {
+                boolean correct = gradeObjective(question, answer);
+                item.correct = correct;
+                item.score = correct ? link.getScore() : BigDecimal.ZERO;
+                item.judgedBy = ExamAttemptQuestion.JUDGED_BY_RULE;
+                item.feedback = correct ? "回答正确。" : "回答错误，见解析。";
+            }
+            graded.add(item);
+        }
+        Map<Integer, ExamDtos.ExamGradeVerdict> verdicts = gradeSubjectiveWithAi(userId, forAi);
+
+        Instant submittedAt = now;
+        int elapsedSeconds = (int) Math.min(Integer.MAX_VALUE, Math.max(0, elapsed));
+        int overtime = elapsed > durationSeconds ? 1 : 0;
+        return transactionTemplate.execute(status ->
+                persist(attempt, paper, graded, forAi, verdicts, submittedAt, elapsedSeconds, overtime));
+    }
+
+    /** Rebuilds a graded paper from stored rows — the historical review endpoint. */
+    @Transactional(readOnly = true)
+    public ExamApiDtos.SubmitResponse attemptDetail(Long userId, Long attemptId) {
+        ExamAttempt attempt = attemptRepository.findByIdAndUserIdAndDeleted(attemptId, userId, 0)
+                .orElseThrow(() -> ApiException.notFound("EXAM_ATTEMPT_NOT_FOUND", "作答记录不存在"));
+        ExamPaper paper = paperRepository.findByIdAndUserIdAndDeleted(attempt.getExamPaperId(), userId, 0)
+                .orElseThrow(() -> ApiException.notFound("EXAM_NOT_FOUND", "试卷不存在"));
+        List<ExamAttemptQuestion> rows =
+                attemptQuestionRepository.findByAttemptIdAndDeletedOrderByIdAsc(attemptId, 0);
+        Map<Long, Question> questions = rows.isEmpty() ? Map.of()
+                : questionRepository.findAllById(rows.stream().map(ExamAttemptQuestion::getQuestionId).toList())
+                        .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
+        List<ExamApiDtos.ResultItem> results = new ArrayList<>();
+        for (ExamAttemptQuestion row : rows) {
+            Question question = questions.get(row.getQuestionId());
+            boolean composite = question != null && QuestionType.isComposite(question.getType());
+            List<ExamApiDtos.SubResult> subResults = composite
+                    ? buildSubResults(question, row.getAnswer(), row.getFeedback()) : List.of();
+            results.add(new ExamApiDtos.ResultItem(
+                    row.getQuestionId(),
+                    question == null ? "?" : question.getType(),
+                    question == null ? "（题目已被删除）" : question.getPrompt(),
+                    question == null ? List.of() : readOptions(question.getOptionsJson()),
+                    row.getAnswer(),
+                    question == null ? "" : question.getAnswer(),
+                    row.getCorrect(),
+                    row.getScore(),
+                    row.getMaxScore(),
+                    composite ? compositeSummary(subResults) : row.getFeedback(),
+                    question == null ? null : question.getExplanation(),
+                    row.getJudgedBy(),
+                    question == null ? null : question.getMaterial(),
+                    subResults));
+        }
+        return new ExamApiDtos.SubmitResponse(
+                attempt.getId(), paper.getId(), paper.getName(), ExamPaperService.tagLabel(paper.getTag()),
+                attempt.getStatus(), attempt.getScore(), attempt.getTotalScore(),
+                attempt.getOvertime() != null && attempt.getOvertime() == 1,
+                attempt.getElapsedSeconds(), attempt.getSubmittedAt(), results);
+    }
+
+    /** One batched exam-grade call; null/missing entries degrade to zero-score verdicts. */
+    private Map<Integer, ExamDtos.ExamGradeVerdict> gradeSubjectiveWithAi(
+            Long userId, List<GradedItem> forAi) {
+        if (forAi.isEmpty()) {
+            return Map.of();
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (int i = 0; i < forAi.size(); i++) {
+            GradedItem item = forAi.get(i);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("index", i);
+            payload.put("type", item.question.getType());
+            payload.put("prompt", item.question.getPrompt());
+            payload.put("reference", item.question.getAnswer());
+            payload.put("maxScore", item.link.getScore());
+            payload.put("answer", item.answer);
+            items.add(payload);
+        }
+        String itemsJson;
+        try {
+            itemsJson = objectMapper.writeValueAsString(items);
+        } catch (Exception ex) {
+            throw ApiException.badRequest("INVALID_ANSWER", "答案格式不正确");
+        }
+        ExamDtos.ExamGradePayload verdicts = aiGateway.gradeExamAnswers(userId, Map.of("items", itemsJson));
+
+        Map<Integer, ExamDtos.ExamGradeVerdict> byIndex = new HashMap<>();
+        if (verdicts.verdicts() != null) {
+            for (ExamDtos.ExamGradeVerdict verdict : verdicts.verdicts()) {
+                if (verdict == null || verdict.index() == null
+                        || verdict.index() < 0 || verdict.index() >= forAi.size()) {
+                    continue;
+                }
+                byIndex.putIfAbsent(verdict.index(), verdict);
+            }
+        }
+        return byIndex;
+    }
+
+    /** Attempt rows, flow log, totals and the response — one short transaction. */
+    private ExamApiDtos.SubmitResponse persist(ExamAttempt attempt, ExamPaper paper,
+                                               List<GradedItem> graded, List<GradedItem> forAi,
+                                               Map<Integer, ExamDtos.ExamGradeVerdict> verdicts,
+                                               Instant submittedAt, int elapsedSeconds, int overtime) {
+        Map<GradedItem, ExamDtos.ExamGradeVerdict> aiVerdict = new HashMap<>();
+        for (int i = 0; i < forAi.size(); i++) {
+            aiVerdict.put(forAi.get(i), verdicts.get(i));
+        }
+
+        BigDecimal total = BigDecimal.ZERO;
+        List<ExamApiDtos.ResultItem> results = new ArrayList<>();
+        for (GradedItem item : graded) {
+            if (forAi.contains(item)) {
+                applyAiVerdict(item, aiVerdict.get(item));
+            }
+            total = total.add(item.score);
+
+            ExamAttemptQuestion row = new ExamAttemptQuestion();
+            row.setAttemptId(attempt.getId());
+            row.setQuestionId(item.question.getId());
+            row.setQuestionKey(item.question.getQuestionKey());
+            row.setAnswer(item.answer);
+            row.setMaxScore(item.link.getScore());
+            row.setScore(item.score);
+            row.setCorrect(item.correct);
+            row.setJudgedBy(item.judgedBy);
+            // 复合题把逐小题明细(JSON)存 feedback 列,历史回看靠它重建 subResults
+            row.setFeedback(item.feedbackJson != null ? item.feedbackJson : item.feedback);
+            attemptQuestionRepository.save(row);
+
+            QuestionAttempt flow = new QuestionAttempt();
+            flow.setUserId(attempt.getUserId());
+            flow.setDomain(Question.DOMAIN_EXAM);
+            flow.setQuestionKey(item.question.getQuestionKey());
+            flow.setAnswer(item.answer.isEmpty() ? "(未作答)" : item.answer);
+            flow.setCorrect(Boolean.TRUE.equals(item.correct));
+            questionAttemptRepository.save(flow);
+
+            results.add(new ExamApiDtos.ResultItem(
+                    item.question.getId(),
+                    item.question.getType(),
+                    item.question.getPrompt(),
+                    readOptions(item.question.getOptionsJson()),
+                    item.answer,
+                    item.question.getAnswer(),
+                    item.correct,
+                    item.score,
+                    item.link.getScore(),
+                    item.feedback,
+                    item.question.getExplanation(),
+                    item.judgedBy,
+                    item.question.getMaterial(),
+                    item.subResults));
+        }
+
+        attempt.setStatus(ExamAttempt.STATUS_SUBMITTED);
+        attempt.setSubmittedAt(submittedAt);
+        attempt.setElapsedSeconds(elapsedSeconds);
+        attempt.setOvertime(overtime);
+        attempt.setScore(total.setScale(2, RoundingMode.HALF_UP));
+        attempt.setTotalScore(paper.getTotalScore());
+        attemptRepository.save(attempt);
+
+        return new ExamApiDtos.SubmitResponse(
+                attempt.getId(), paper.getId(), paper.getName(), ExamPaperService.tagLabel(paper.getTag()),
+                attempt.getStatus(), attempt.getScore(), attempt.getTotalScore(), overtime == 1,
+                elapsedSeconds, submittedAt, results);
+    }
+
+    private void applyAiVerdict(GradedItem item, ExamDtos.ExamGradeVerdict verdict) {
+        if (item.judgedBy.equals(ExamAttemptQuestion.JUDGED_BY_AI) && item.correct != null) {
+            return; // already settled (blank answer short-circuit)
+        }
+        if (verdict == null || verdict.score() == null) {
+            item.score = BigDecimal.ZERO;
+            item.correct = null;
+            item.feedback = "AI 未返回本题评分，按 0 分计；可参考范文自评后重做一份。";
+            return;
+        }
+        BigDecimal max = item.link.getScore();
+        BigDecimal score = BigDecimal.valueOf(verdict.score()).setScale(2, RoundingMode.HALF_UP);
+        if (score.compareTo(BigDecimal.ZERO) < 0) {
+            score = BigDecimal.ZERO;
+        } else if (score.compareTo(max) > 0) {
+            score = max;
+        }
+        item.score = score;
+        item.correct = score.compareTo(max.multiply(PASS_RATIO)) >= 0;
+        String comment = verdict.comment() == null ? "" : verdict.comment().strip();
+        item.feedback = comment.isEmpty()
+                ? (item.correct ? "AI 判定达标。" : "AI 判定未达标，见解析。")
+                : comment;
+    }
+
+    /**
+     * 复合题(CLOZE/READING)判分:逐小题比对给部分分,小节得分 = Σ小题分。
+     * 用户答案为小题文本的 JSON 数组(与小题顺序对齐);畸形输入按全空白处理。
+     */
+    private void gradeComposite(GradedItem item) {
+        List<ExamApiDtos.SubQuestion> subs = readSubQuestions(item.question.getSubQuestionsJson());
+        List<String> given = parseUserAnswers(item.answer, subs.size());
+        BigDecimal score = BigDecimal.ZERO;
+        int rightCount = 0;
+        List<ExamApiDtos.SubResult> subResults = new ArrayList<>();
+        List<BreakdownLine> breakdown = new ArrayList<>();
+        for (int i = 0; i < subs.size(); i++) {
+            ExamApiDtos.SubQuestion sub = subs.get(i);
+            String userAnswer = given.get(i);
+            boolean correct = matchesSub(sub, userAnswer);
+            BigDecimal max = sub.score() == null ? BigDecimal.ZERO : sub.score();
+            BigDecimal earned = correct ? max : BigDecimal.ZERO;
+            if (correct) {
+                rightCount++;
+            }
+            score = score.add(earned);
+            subResults.add(new ExamApiDtos.SubResult(
+                    sub.stem(), sub.options() == null ? List.of() : sub.options(),
+                    userAnswer, sub.answer(), correct, earned, max, sub.explanation()));
+            breakdown.add(new BreakdownLine(correct, earned));
+        }
+        item.score = score.setScale(2, RoundingMode.HALF_UP);
+        item.correct = !subs.isEmpty() && rightCount == subs.size();
+        item.judgedBy = ExamAttemptQuestion.JUDGED_BY_RULE;
+        item.subResults = subResults;
+        item.feedback = compositeSummary(subResults);
+        try {
+            item.feedbackJson = objectMapper.writeValueAsString(new CompositeBreakdown(breakdown));
+        } catch (Exception ex) {
+            item.feedbackJson = null;
+        }
+    }
+
+    /** 历史回看:question 定义 + 用户答案数组 + feedback 明细 → 逐小题结果。 */
+    private List<ExamApiDtos.SubResult> buildSubResults(Question question, String userAnswersJson,
+                                                        String feedbackJson) {
+        List<ExamApiDtos.SubQuestion> subs = readSubQuestions(question.getSubQuestionsJson());
+        if (subs.isEmpty()) {
+            return List.of();
+        }
+        List<String> given = parseUserAnswers(userAnswersJson, subs.size());
+        List<BreakdownLine> breakdown = readBreakdown(feedbackJson, subs.size());
+        List<ExamApiDtos.SubResult> results = new ArrayList<>();
+        for (int i = 0; i < subs.size(); i++) {
+            ExamApiDtos.SubQuestion sub = subs.get(i);
+            BreakdownLine line = breakdown.get(i);
+            BigDecimal max = sub.score() == null ? BigDecimal.ZERO : sub.score();
+            results.add(new ExamApiDtos.SubResult(
+                    sub.stem(), sub.options() == null ? List.of() : sub.options(),
+                    given.get(i), sub.answer(), line.correct(), line.score(), max, sub.explanation()));
+        }
+        return results;
+    }
+
+    private List<BreakdownLine> readBreakdown(String feedbackJson, int expected) {
+        List<BreakdownLine> fallback = List.of();
+        List<BreakdownLine> lines = new ArrayList<>();
+        if (feedbackJson != null && !feedbackJson.isBlank()) {
+            try {
+                CompositeBreakdown stored = objectMapper.readValue(feedbackJson, CompositeBreakdown.class);
+                if (stored != null && stored.items() != null && stored.items().size() == expected) {
+                    lines.addAll(stored.items());
+                    return lines;
+                }
+            } catch (Exception ex) {
+                // 明细列存的是人类可读文本(旧数据)或损坏:按全错兜底
+            }
+        }
+        List<BreakdownLine> zeros = new ArrayList<>();
+        for (int i = 0; i < expected; i++) {
+            zeros.add(new BreakdownLine(false, BigDecimal.ZERO));
+        }
+        return zeros;
+    }
+
+    private String compositeSummary(List<ExamApiDtos.SubResult> subResults) {
+        long right = subResults.stream().filter(ExamApiDtos.SubResult::correct).count();
+        return "答对 " + right + "/" + subResults.size() + " 个小题。";
+    }
+
+    /** 小题比对:有选项 = 选项文本全等(忽略大小写与多余空白);无选项 = {@code ~} 变体。 */
+    private boolean matchesSub(ExamApiDtos.SubQuestion sub, String given) {
+        if (given == null || given.isBlank() || sub.answer() == null || sub.answer().isBlank()) {
+            return false;
+        }
+        boolean choice = sub.options() != null && !sub.options().isEmpty();
+        if (choice) {
+            return normalize(sub.answer()).equals(normalize(given));
+        }
+        String normalizedGiven = normalize(given);
+        for (String variant : sub.answer().split(ANSWER_SEPARATOR)) {
+            if (!variant.isBlank() && normalize(variant).equals(normalizedGiven)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<String> parseUserAnswers(String answer, int expected) {
+        List<String> out = new ArrayList<>(java.util.Collections.nCopies(expected, ""));
+        if (answer == null || answer.isBlank()) {
+            return out;
+        }
+        try {
+            List<String> raw = objectMapper.readValue(answer, new TypeReference<List<String>>() {
+            });
+            for (int i = 0; raw != null && i < Math.min(expected, raw.size()); i++) {
+                out.set(i, raw.get(i) == null ? "" : raw.get(i));
+            }
+        } catch (Exception ex) {
+            if (!out.isEmpty()) {
+                out.set(0, answer);
+            }
+        }
+        return out;
+    }
+
+    private List<ExamApiDtos.SubQuestion> readSubQuestions(String subQuestionsJson) {
+        if (subQuestionsJson == null || subQuestionsJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<ExamApiDtos.SubQuestion> subs = objectMapper.readValue(subQuestionsJson,
+                    new TypeReference<List<ExamApiDtos.SubQuestion>>() {
+                    });
+            return subs == null ? List.of() : subs;
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
+    /** Exact option comparison, tolerant of case and extra whitespace. */
+    private boolean gradeObjective(Question question, String answer) {
+        if (answer.isBlank()) {
+            return false;
+        }
+        if ("FILL_BLANK".equalsIgnoreCase(question.getType())) {
+            String given = normalize(answer);
+            for (String variant : question.getAnswer().split(ANSWER_SEPARATOR)) {
+                if (!variant.isBlank() && normalize(variant).equals(given)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return normalize(question.getAnswer()).equals(normalize(answer));
+    }
+
+    private static String normalize(String value) {
+        return value.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
+    private List<String> readOptions(String optionsJson) {
+        if (optionsJson == null || optionsJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<String> options = objectMapper.readValue(optionsJson, new TypeReference<List<String>>() {
+            });
+            return options == null ? List.of() : options;
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
+    /** Mutable grading accumulator for one question of the submission. */
+    private static final class GradedItem {
+        private final ExamPaperQuestion link;
+        private final Question question;
+        private final String answer;
+        private BigDecimal score = BigDecimal.ZERO;
+        private Boolean correct;
+        private String judgedBy = ExamAttemptQuestion.JUDGED_BY_RULE;
+        private String feedback = "";
+        /** 复合题逐小题明细(JSON,写入 exam_attempt_question.feedback)。 */
+        private String feedbackJson;
+        /** 复合题的即时判分结果(非复合题为空列表,直接进提交响应)。 */
+        private List<ExamApiDtos.SubResult> subResults = List.of();
+
+        private GradedItem(ExamPaperQuestion link, Question question, String answer) {
+            this.link = link;
+            this.question = question;
+            this.answer = answer;
+        }
+    }
+
+    /** exam_attempt_question.feedback 里存的复合题明细。 */
+    private record CompositeBreakdown(List<BreakdownLine> items) {
+    }
+
+    private record BreakdownLine(boolean correct, BigDecimal score) {
+    }
+}

@@ -46,7 +46,9 @@ public class AiProperties {
             Map.entry("ability-assess", "v1"),    // 能力评估与学习建议
             Map.entry("preview", "v1"),          // 阅读预习(核心词+结构预告)
             Map.entry("vocab-judge", "v1"),      // 读后结算:猜词判定
-            Map.entry("vocab-scan", "v1")));      // 读后结算:漏网高价值词扫描
+            Map.entry("vocab-scan", "v1"),       // 读后结算:漏网高价值词扫描
+            Map.entry("exam-import", "v1"),      // 试卷 Word 导入:文本抽题
+            Map.entry("exam-grade", "v1")));     // 试卷主观题 AI 评分
 
     public boolean remote() {
         return !PROVIDER_MOCK.equalsIgnoreCase(provider);

@@ -1,0 +1,107 @@
+package com.techenglish.exam;
+
+import com.techenglish.identity.AuthUser;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/exams")
+@RequiredArgsConstructor
+public class ExamController {
+
+    private final ExamPaperService paperService;
+    private final ExamImportService importService;
+    private final ExamGradingService gradingService;
+
+    /** Tag dictionary for the create/edit dropdown. */
+    @GetMapping("/tags")
+    public List<ExamApiDtos.TagDto> tags() {
+        return paperService.tags();
+    }
+
+    @GetMapping
+    public List<ExamApiDtos.PaperSummary> list(@AuthenticationPrincipal AuthUser user) {
+        return paperService.list(user.id());
+    }
+
+    @PostMapping
+    public ExamApiDtos.PaperSummary create(@AuthenticationPrincipal AuthUser user,
+                                           @Valid @RequestBody ExamApiDtos.PaperRequest request) {
+        return paperService.create(user.id(), request);
+    }
+
+    @GetMapping("/{id}")
+    public ExamApiDtos.PaperDetail detail(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return paperService.detail(user.id(), id);
+    }
+
+    @PutMapping("/{id}")
+    public ExamApiDtos.PaperSummary update(@AuthenticationPrincipal AuthUser user,
+                                           @PathVariable Long id,
+                                           @Valid @RequestBody ExamApiDtos.PaperRequest request) {
+        return paperService.update(user.id(), id, request);
+    }
+
+    @DeleteMapping("/{id}")
+    public void delete(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        paperService.delete(user.id(), id);
+    }
+
+    /** Removes one question from the paper (and retires the bank row). */
+    @DeleteMapping("/{id}/questions/{questionId}")
+    public ExamApiDtos.PaperDetail removeQuestion(@AuthenticationPrincipal AuthUser user,
+                                                  @PathVariable Long id,
+                                                  @PathVariable Long questionId) {
+        return paperService.removeQuestion(user.id(), id, questionId);
+    }
+
+    /** Uploads a .docx and returns an AI-extracted draft for review — persists nothing. */
+    @PostMapping(value = "/{id}/import-docx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ExamApiDtos.ImportDraft importDocx(@AuthenticationPrincipal AuthUser user,
+                                              @PathVariable Long id,
+                                              @RequestParam("file") MultipartFile file) {
+        return importService.parseDraft(user.id(), id, file);
+    }
+
+    /** Persists the reviewed questions and links them to the paper with scores. */
+    @PostMapping("/{id}/questions")
+    public ExamApiDtos.SaveResponse saveQuestions(@AuthenticationPrincipal AuthUser user,
+                                                  @PathVariable Long id,
+                                                  @Valid @RequestBody ExamApiDtos.SaveQuestionsRequest request) {
+        return importService.saveQuestions(user.id(), id, request);
+    }
+
+    /** Opens a sitting: attempt id + answer-free paper + deadline for the countdown. */
+    @PostMapping("/{id}/start")
+    public ExamApiDtos.StartResponse start(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return paperService.start(user.id(), id);
+    }
+
+    @PostMapping("/attempts/{attemptId}/submit")
+    public ExamApiDtos.SubmitResponse submit(@AuthenticationPrincipal AuthUser user,
+                                             @PathVariable Long attemptId,
+                                             @Valid @RequestBody ExamApiDtos.SubmitRequest request) {
+        return gradingService.submit(user.id(), attemptId, request);
+    }
+
+    /** Graded result of one historical attempt. */
+    @GetMapping("/attempts/{attemptId}")
+    public ExamApiDtos.SubmitResponse attemptDetail(@AuthenticationPrincipal AuthUser user,
+                                                    @PathVariable Long attemptId) {
+        return gradingService.attemptDetail(user.id(), attemptId);
+    }
+}

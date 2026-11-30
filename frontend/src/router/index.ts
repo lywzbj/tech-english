@@ -83,6 +83,31 @@ const router = createRouter({
           meta: { title: '最近错题' },
         },
         {
+          path: 'exams',
+          name: 'exams',
+          component: () => import('@/views/ExamListView.vue'),
+          meta: { title: '试卷' },
+        },
+        {
+          // Static segment; vue-router prefers it over the dynamic 'exams/:id' below.
+          path: 'exams/attempts/:attemptId',
+          name: 'exam-attempt',
+          component: () => import('@/views/ExamAttemptResultView.vue'),
+          meta: { title: '作答成绩' },
+        },
+        {
+          path: 'exams/:id',
+          name: 'exam-detail',
+          component: () => import('@/views/ExamDetailView.vue'),
+          meta: { title: '试卷详情' },
+        },
+        {
+          path: 'exams/:id/practice',
+          name: 'exam-practice',
+          component: () => import('@/views/ExamPracticeView.vue'),
+          meta: { title: '试卷做题' },
+        },
+        {
           path: 'review',
           name: 'review',
           component: () => import('@/views/ReviewView.vue'),
