@@ -17,6 +17,12 @@ public class AuthController {
 
     private final AuthService authService;
 
+    @PostMapping("/register")
+    public IdentityDtos.AuthResponse register(@Valid @RequestBody IdentityDtos.SetupRequest request,
+                                              HttpServletResponse response) {
+        return authService.register(request, response);
+    }
+
     @PostMapping("/login")
     public IdentityDtos.AuthResponse login(@Valid @RequestBody IdentityDtos.LoginRequest request,
                                            HttpServletResponse response) {

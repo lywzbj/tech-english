@@ -53,11 +53,21 @@ public class AuthService {
     @Transactional
     public IdentityDtos.AuthResponse setup(IdentityDtos.SetupRequest request, HttpServletResponse response) {
         if (!needsSetup()) {
-            throw ApiException.conflict("SETUP_COMPLETED", "账号已经初始化，请直接登录");
+            throw ApiException.conflict("SETUP_COMPLETED", "账号已经初始化，请直接登录或注册新账号");
         }
+        return createAccount(request, response);
+    }
+
+    @Transactional
+    public IdentityDtos.AuthResponse register(IdentityDtos.SetupRequest request, HttpServletResponse response) {
+        return createAccount(request, response);
+    }
+
+    private IdentityDtos.AuthResponse createAccount(IdentityDtos.SetupRequest request,
+                                                    HttpServletResponse response) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.countByEmailIncludingDeleted(email) > 0) {
-            throw ApiException.conflict("EMAIL_TAKEN", "该邮箱已被旧账号（可能已删除）占用，请换一个邮箱");
+            throw ApiException.conflict("EMAIL_TAKEN", "该邮箱已被注册，请直接登录或换一个邮箱");
         }
         AppUser user = new AppUser();
         user.setEmail(email);

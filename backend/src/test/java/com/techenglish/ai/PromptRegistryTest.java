@@ -41,13 +41,23 @@ class PromptRegistryTest {
                 Map.entry("sectionTitle", "How caching works"),
                 Map.entry("sectionContent", "Caching keeps hot objects in memory."),
                 Map.entry("noteType", "SENTENCE"),
-                Map.entry("paperName", "Unit 3 测试卷"));
+                Map.entry("paperName", "Unit 3 测试卷"),
+                Map.entry("concept", "虚拟语气"),
+                Map.entry("summary", "与事实相反的假设"),
+                Map.entry("difficultyLabel", "中级"),
+                Map.entry("difficultyTarget", "高中"),
+                Map.entry("difficultyCefr", "B1"),
+                Map.entry("learnerLevel", "B1"),
+                Map.entry("section", "OBJECTIVE"),
+                Map.entry("requirements", "MCQ: 7; TRUE_FALSE: 3"),
+                Map.entry("subPoints", "- 虚拟语气 | 尚无练习记录 | 权重 1.50 | 本节目标 2 题"),
+                Map.entry("lecture", "If I were you, I would ..."));
 
         assertThat(registry.purposes())
                 .containsExactlyInAnyOrder("explain", "grammar-explain", "writing-review",
                         "question-gen", "exercise-gen", "exercise-judge", "ability-assess",
                         "preview", "note-explain", "vocab-judge", "vocab-scan",
-                        "exam-import", "exam-grade");
+                        "exam-import", "exam-grade", "concept-exercise-gen");
 
         for (String purpose : registry.purposes()) {
             assertThat(registry.systemPrompt(purpose))
@@ -57,7 +67,8 @@ class PromptRegistryTest {
             assertThat(registry.versionLabel(purpose))
                     .as("version label of " + purpose)
                     .isEqualTo(purpose + "-v"
-                            + (java.util.List.of("explain", "question-gen", "exercise-gen")
+                            + (purpose.equals("concept-exercise-gen") ? "3"
+                            : java.util.List.of("explain", "question-gen", "exercise-gen")
                                     .contains(purpose) ? "2" : "1"));
             assertThat(registry.render(purpose, allVars))
                     .as("rendered user prompt of " + purpose)

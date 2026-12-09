@@ -106,7 +106,8 @@ class AiClientConfigurationTest {
         ObjectProvider<ObservationRegistry> observationRegistry = beanFactory.getBeanProvider(ObservationRegistry.class);
         ChatModel model = configuration.aiChatModel(properties, objectMapper, observationRegistry);
         AiCallLogRepository repository = mock(AiCallLogRepository.class);
-        AiGateway gateway = new AiGateway(properties, ChatClient.builder(model).build(),
+        ChatClient client = ChatClient.builder(model).build();
+        AiGateway gateway = new AiGateway(properties, client, client,
                 new PromptRegistry(properties), objectMapper, repository);
 
         AiDtos.ExplainResponse response = gateway.explain(1L,
@@ -146,7 +147,8 @@ class AiClientConfigurationTest {
         ObjectProvider<ObservationRegistry> observationRegistry = beanFactory.getBeanProvider(ObservationRegistry.class);
         ChatModel model = configuration.aiChatModel(properties, objectMapper, observationRegistry);
         AiCallLogRepository repository = mock(AiCallLogRepository.class);
-        AiGateway gateway = new AiGateway(properties, ChatClient.builder(model).build(),
+        ChatClient client = ChatClient.builder(model).build();
+        AiGateway gateway = new AiGateway(properties, client, client,
                 new PromptRegistry(properties), objectMapper, repository);
 
         assertThatThrownBy(() -> gateway.explain(1L,

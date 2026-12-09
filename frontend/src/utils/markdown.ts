@@ -62,6 +62,12 @@ md.use(anchor, {
       .replace(/^-+|-+$/g, '')}`,
 })
 
+// 表格外包一层滚动容器：宽表在窄屏横向滚动，正文本身不产生横向滚动条。
+md.renderer.rules.table_open = (tokens, idx, options, _env, self) =>
+  `<div class="table-scroll">${self.renderToken(tokens, idx, options)}`
+md.renderer.rules.table_close = (tokens, idx, options, _env, self) =>
+  `${self.renderToken(tokens, idx, options)}</div>`
+
 export function renderMarkdown(source: string): string {
   const rendered = md.render(source || '')
   return DOMPurify.sanitize(rendered, {
@@ -95,6 +101,7 @@ interface HeadingLine {
 function scanHeadings(source: string): HeadingLine[] {
   const lines = (source || '').split('\n')
   const headings: HeadingLine[] = []
+  const usedIds = new Set<string>()
   let inCode = false
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].trim().startsWith('```')) {
@@ -105,7 +112,16 @@ function scanHeadings(source: string): HeadingLine[] {
     const match = /^(#{2,5})\s+(.+)$/.exec(lines[i].trim())
     if (!match) continue
     const text = match[2].replace(/[*_`]/g, '').trim()
-    headings.push({ index: i, id: headingId(text), text, level: match[1].length })
+    // 与 markdown-it-anchor 的 uniqueSlugStartIndex 一致：重名标题依次加 -1、-2。
+    const base = headingId(text)
+    let id = base
+    let suffix = 1
+    while (usedIds.has(id)) {
+      id = `${base}-${suffix}`
+      suffix += 1
+    }
+    usedIds.add(id)
+    headings.push({ index: i, id, text, level: match[1].length })
   }
   return headings
 }

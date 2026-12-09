@@ -1,0 +1,264 @@
+[
+  {
+    "name": "初中语法",
+    "children": [
+      {
+        "name": "词法基础",
+        "children": [
+          {
+            "name": "名词：可数性、复数与所有格",
+            "summary": "先分清可数与不可数，再掌握复数的规则与不规则变化，最后用 's 和 of 表达所属关系。",
+            "lecture": "concepts/junior/nouns.md"
+          },
+          {
+            "name": "代词：人称、物主与反身代词",
+            "summary": "梳理主格、宾格、形容词性/名词性物主代词和反身代词四张表，重点避开 its/it's、a friend of me 等高频错误。",
+            "lecture": "concepts/junior/pronouns-personal.md"
+          },
+          {
+            "name": "代词：不定代词与指示代词",
+            "summary": "讲清 some/any、both/either/neither、all/none 的范围与主谓一致，以及 another/other 系列和指示代词的远近指代。",
+            "lecture": "concepts/junior/pronouns-indefinite.md"
+          },
+          {
+            "name": "冠词：a/an/the 与零冠词",
+            "summary": "用「泛指/特指/零冠词」三条线索判断冠词：a/an 看发音，the 看唯一与已知，零冠词看复数泛指和固定搭配。",
+            "lecture": "concepts/junior/articles.md"
+          },
+          {
+            "name": "数词：基数词与序数词",
+            "summary": "掌握基数词与序数词的构成、分数和年份读法，以及 another two、hundreds of、in one's thirties 等数量表达。",
+            "lecture": "concepts/junior/numerals.md"
+          },
+          {
+            "name": "形容词与副词",
+            "summary": "区分形容词修饰名词、副词修饰动词/形容词/句子，掌握 -ly 副词的构成、位置顺序和系动词后接形容词的规则。",
+            "lecture": "concepts/junior/adjectives-adverbs.md"
+          },
+          {
+            "name": "比较级与最高级",
+            "summary": "掌握规则与不规则变化、than/as...as 结构、倍数与「越……越……」，避开比较对象不一致、more better 等错误。",
+            "lecture": "concepts/junior/comparison.md"
+          },
+          {
+            "name": "介词：时间、地点与方位",
+            "summary": "按时间点/时间段、地点/方位两组梳理 in/on/at 等高频介词，并总结常见搭配与易混点。",
+            "lecture": "concepts/junior/prepositions.md"
+          },
+          {
+            "name": "连词：并列与从属",
+            "summary": "区分并列连词与从属连词，掌握 and/but/or/so 的逻辑、主将从现，以及 because 与 so 不能连用等考点。",
+            "lecture": "concepts/junior/conjunctions.md"
+          },
+          {
+            "name": "情态动词：can/may/must/should",
+            "summary": "比较四个情态动词在能力、许可、义务、建议和推测上的差别，掌握 must/have to、needn't/don't have to 的回答。",
+            "lecture": "concepts/junior/modal-verbs.md"
+          },
+          {
+            "name": "动词分类：系动词、助动词与实义动词",
+            "summary": "按「能否单独作谓语」把动词分成实义动词、系动词和助动词，讲清 be/do/have 的多重身份和系动词后接形容词。",
+            "lecture": "concepts/junior/verb-types.md"
+          },
+          {
+            "name": "构词法初步：合成、派生与转化",
+            "summary": "从合成、派生、转化三条路径拆解生词：前后缀改变词性或词义，合成词看组合，转化看词性变化。",
+            "lecture": "concepts/junior/word-formation.md"
+          }
+        ]
+      },
+      {
+        "name": "时态与语态",
+        "children": [
+          { "name": "一般现在时" },
+          { "name": "现在进行时" },
+          { "name": "一般过去时" },
+          { "name": "过去进行时" },
+          { "name": "一般将来时" },
+          { "name": "现在完成时" },
+          { "name": "被动语态入门" }
+        ]
+      },
+      {
+        "name": "句子与从句",
+        "children": [
+          { "name": "句子成分与五种基本句型" },
+          { "name": "There be 句型" },
+          { "name": "疑问句与否定句" },
+          { "name": "祈使句与感叹句" },
+          { "name": "并列句" },
+          { "name": "宾语从句" },
+          { "name": "定语从句入门" },
+          { "name": "状语从句：时间、条件与原因" }
+        ]
+      },
+      {
+        "name": "非谓语与特殊结构",
+        "children": [
+          { "name": "动词不定式入门" },
+          { "name": "动名词入门" },
+          { "name": "主谓一致入门" },
+          { "name": "虚拟语气与倒装初步" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "高中语法",
+    "children": [
+      {
+        "name": "词法进阶",
+        "children": [
+          { "name": "冠词的特指与泛指" },
+          { "name": "代词的指代与一致" },
+          { "name": "形容词与副词的高级用法" },
+          { "name": "介词搭配与动词短语" },
+          { "name": "情态动词表推测与虚拟" },
+          { "name": "构词法：合成、派生与转化" }
+        ]
+      },
+      {
+        "name": "时态语态与一致",
+        "children": [
+          { "name": "现在完成进行时" },
+          { "name": "过去完成时" },
+          { "name": "将来进行时与将来完成时" },
+          { "name": "被动语态全时态" },
+          { "name": "主谓一致进阶" }
+        ]
+      },
+      {
+        "name": "从句体系",
+        "children": [
+          { "name": "定语从句：关系代词" },
+          { "name": "定语从句：关系副词与介词+关系代词" },
+          { "name": "非限制性定语从句" },
+          { "name": "主语从句" },
+          { "name": "宾语从句进阶" },
+          { "name": "表语从句与同位语从句" },
+          { "name": "状语从句：让步、目的与结果" },
+          { "name": "状语从句：比较与方式" }
+        ]
+      },
+      {
+        "name": "非谓语与特殊句式",
+        "children": [
+          { "name": "不定式：主语、宾语与表语" },
+          { "name": "不定式：定语与状语" },
+          { "name": "动名词：主语、宾语与固定搭配" },
+          { "name": "现在分词与过去分词" },
+          { "name": "分词作状语与定语" },
+          { "name": "独立主格结构入门" },
+          { "name": "虚拟语气：if 条件句" },
+          { "name": "倒装、强调与省略" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "英语四级",
+    "children": [
+      {
+        "name": "语法综合",
+        "children": [
+          { "name": "虚拟语气进阶" },
+          { "name": "倒装句" },
+          { "name": "强调句与 it 句型" },
+          { "name": "独立主格结构" },
+          { "name": "非谓语动词综合" },
+          { "name": "定语从句进阶" },
+          { "name": "名词性从句进阶" },
+          { "name": "主谓一致与平行结构" }
+        ]
+      },
+      {
+        "name": "句法与语篇",
+        "children": [
+          { "name": "时态与语态综合" },
+          { "name": "比较结构与倍数表达" },
+          { "name": "省略、替代与插入语" },
+          { "name": "修饰语位置与悬垂修饰" },
+          { "name": "语篇衔接与逻辑关系" }
+        ]
+      },
+      {
+        "name": "长难句分析",
+        "children": [
+          { "name": "长难句拆分方法" },
+          { "name": "从句嵌套与句子主干" },
+          { "name": "中式英语常见语法错误" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "英语六级",
+    "children": [
+      {
+        "name": "高级句法",
+        "children": [
+          { "name": "复杂从句嵌套" },
+          { "name": "非谓语复合结构" },
+          { "name": "with 复合结构与独立主格" },
+          { "name": "倒装、强调与省略综合" },
+          { "name": "虚拟语气特殊句型" },
+          { "name": "高级比较结构" },
+          { "name": "平行结构与排比" }
+        ]
+      },
+      {
+        "name": "书面语篇",
+        "children": [
+          { "name": "名词化与书面表达" },
+          { "name": "信息结构与语序" },
+          { "name": "语篇衔接与替代" },
+          { "name": "学术文本中的时态与语态" }
+        ]
+      },
+      {
+        "name": "翻译与易错点",
+        "children": [
+          { "name": "长难句翻译技巧" },
+          { "name": "情态动词的语用含义" },
+          { "name": "修饰语与悬垂修饰" },
+          { "name": "六级语法易错点" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "雅思 7 分",
+    "children": [
+      {
+        "name": "句式多样性",
+        "children": [
+          { "name": "简单句、并列句与复杂句的平衡" },
+          { "name": "关系从句与分词从句的转换" },
+          { "name": "名词化与学术表达" },
+          { "name": "被动语态与客观表述" },
+          { "name": "强调结构与信息前置" }
+        ]
+      },
+      {
+        "name": "学术语法特征",
+        "children": [
+          { "name": "复杂名词短语" },
+          { "name": "介词与搭配的准确性" },
+          { "name": "冠词的精确使用" },
+          { "name": "时态选择与一致性" },
+          { "name": "条件句与假设表达" }
+        ]
+      },
+      {
+        "name": "连贯与准确性",
+        "children": [
+          { "name": "语篇连接与衔接手段" },
+          { "name": "代词指代与避免歧义" },
+          { "name": "平行结构与列举" },
+          { "name": "悬垂修饰与修饰语位置" },
+          { "name": "雅思写作常见语法错误" }
+        ]
+      }
+    ]
+  }
+]

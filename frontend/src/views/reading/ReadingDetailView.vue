@@ -33,7 +33,7 @@ import { aiApi, grammarApi, readingApi, vocabularyApi } from '@/api'
 import { completeTaskByRef } from '@/composables/useTaskCompletion'
 import { extractSections, extractToc, renderMarkdown } from '@/utils/markdown'
 import { errorMessage } from '@/utils/error'
-import { findTextRange, wrapTextMatches } from '@/utils/textMatch'
+import { findTextRange, sentenceWithWord, wrapTextMatches } from '@/utils/textMatch'
 import type {
   AiExplainResponse,
   ReadingArticleDetail,
@@ -482,13 +482,6 @@ async function aiDefinitionFor(word: string, context: string) {
 
 function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-/** 从选中所在的块文本里抠出包含该词的原句（取不到就退化为整块文本）。 */
-function sentenceWithWord(blockText: string, word: string): string {
-  const sentences = blockText.split(/(?<=[.!?])\s+/)
-  const hit = sentences.find((s) => s.toLowerCase().includes(word.toLowerCase()))
-  return (hit ?? blockText).trim().slice(0, 300)
 }
 
 /** 「猜」标记：不打断阅读，只记进账本并在正文加虚线（US1）。 */

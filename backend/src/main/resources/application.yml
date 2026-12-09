@@ -73,6 +73,8 @@ app:
     model: ${AI_MODEL:deepseek-flash}
     max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:3000}
     timeout-seconds: ${AI_TIMEOUT_SECONDS:45}
+    # Heavy one-shot generation (concept practice papers) gets its own client.
+    heavy-timeout-seconds: ${AI_HEAVY_TIMEOUT_SECONDS:180}
     # Active prompt version per purpose. Loaded from the classpath at startup
     # (prompts/<purpose>/<version>-system.md and -user.md); missing or blank
     # files fail application startup. See PromptRegistry.
@@ -90,6 +92,7 @@ app:
       vocab-scan: ${AI_PROMPT_VERSION_VOCAB_SCAN:v1}
       exam-import: ${AI_PROMPT_VERSION_EXAM_IMPORT:v2}
       exam-grade: ${AI_PROMPT_VERSION_EXAM_GRADE:v1}
+      concept-exercise-gen: ${AI_PROMPT_VERSION_CONCEPT_EXERCISE_GEN:v3}
   vector:
     enabled: ${VECTOR_ENABLED:true}
     dimension: ${EMBEDDING_DIMENSION:384}

@@ -29,4 +29,23 @@ describe('markdown helpers', () => {
     expect(html).toContain('hljs-keyword')
     expect(html).toContain('public')
   })
+
+  it('renders tables inside a horizontal scroll wrapper', () => {
+    const html = renderMarkdown(`
+| 类别 | 说明 |
+| --- | --- |
+| 可数名词 | 能一个一个数 |
+`)
+    expect(html).toContain('<div class="table-scroll"><table>')
+    expect(html).toContain('<th>类别</th>')
+    expect(html).toContain('<td>可数名词</td>')
+  })
+
+  it('deduplicates repeated heading anchors like markdown-it-anchor', () => {
+    const toc = extractToc(`
+## 定义
+### 定义
+`)
+    expect(toc.map((item) => item.id)).toEqual(['h-定义', 'h-定义-1'])
+  })
 })

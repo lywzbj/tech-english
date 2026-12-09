@@ -2,7 +2,7 @@
 
 ## Done in the first vertical slice
 
-- Local single-user setup/login.
+- Local setup/login with open account registration.
 - Onboarding self-assessment.
 - Grammar path with 15 nodes and mastery/unlock.
 - Vocabulary SRS with SM-2.

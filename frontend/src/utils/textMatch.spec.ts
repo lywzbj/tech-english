@@ -80,6 +80,15 @@ describe('textMatch helpers', () => {
     expect(root.querySelectorAll('span.note-mark')).toHaveLength(2)
   })
 
+  it('treats a block element as the root itself', () => {
+    const root = renderArticle('<p id="target">Teams take advantage of caching.</p>')
+    const block = root.querySelector('#target') as HTMLElement
+
+    expect(findTextRange(block, 'take advantage of')).not.toBeNull()
+    expect(wrapTextMatches(block, 'take advantage of', marker)).toBe(1)
+    expect(block.querySelectorAll('span.note-mark')).toHaveLength(1)
+  })
+
   it('never matches or wraps across an already marked span', () => {
     const root = renderArticle('<p>New <span class="note-mark">York</span> City is loud.</p>')
     const block = root.querySelector('p') as HTMLElement

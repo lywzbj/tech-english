@@ -5,6 +5,8 @@ import {
   Calendar,
   Collection,
   DataAnalysis,
+  EditPen,
+  FolderOpened,
   Notebook,
   PriceTag,
   Reading,
@@ -22,9 +24,11 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const primary = [
+const allPrimary = [
   { name: 'dashboard', label: '今日学习', icon: DataAnalysis, to: '/' },
   { name: 'plan', label: '学习计划', icon: Calendar, to: '/plan' },
+  { name: 'concepts', label: '概念知识', icon: FolderOpened, to: '/concepts' },
+  { name: 'word-forms', label: '词形训练', icon: EditPen, to: '/word-forms' },
   { name: 'grammar', label: '语法闯关', icon: Trophy, to: '/grammar' },
   { name: 'grammar-tree', label: '知识树', icon: Share, to: '/grammar/tree' },
   { name: 'review', label: '到期复习', icon: Collection, to: '/review' },
@@ -35,10 +39,20 @@ const primary = [
   { name: 'search', label: '知识搜索', icon: Search, to: '/search' },
 ]
 
+// 暂时隐藏语法闯关入口；路由、页面和后端数据都保留，恢复时清空集合即可。
+const HIDDEN_MENU_NAMES = new Set(['grammar', 'grammar-tree'])
+const primary = allPrimary.filter((item) => !HIDDEN_MENU_NAMES.has(item.name))
+
 const initials = computed(() => auth.displayName.slice(0, 1).toUpperCase())
 const target = computed(() => auth.profile?.targetBand?.toFixed(1) ?? '—')
 
 function active(name: string) {
+  if (name === 'concepts')
+    return ['concepts', 'concept-create', 'concept-edit', 'concept-study'].includes(
+      String(route.name),
+    )
+  if (name === 'word-forms')
+    return ['word-forms', 'word-form-practice'].includes(String(route.name))
   if (name === 'grammar') return route.name === 'grammar' || route.name === 'grammar-lesson'
   if (name === 'reading') return route.name === 'reading' || route.name === 'reading-detail'
   if (name === 'exams')

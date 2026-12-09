@@ -30,6 +30,12 @@ const router = createRouter({
       meta: { public: true, title: '登录' },
     },
     {
+      path: '/register',
+      name: 'register',
+      component: () => import('@/views/auth/RegisterView.vue'),
+      meta: { public: true, title: '注册账号' },
+    },
+    {
       path: '/onboarding',
       name: 'onboarding',
       component: () => import('@/views/auth/OnboardingView.vue'),
@@ -50,6 +56,66 @@ const router = createRouter({
           name: 'plan',
           component: () => import('@/views/plan/PlanView.vue'),
           meta: { title: '学习计划' },
+        },
+        {
+          path: 'concepts',
+          name: 'concepts',
+          component: () => import('@/views/concepts/ConceptKnowledgeView.vue'),
+          meta: { title: '概念知识' },
+        },
+        {
+          path: 'concepts/new',
+          name: 'concept-create',
+          component: () => import('@/views/concepts/ConceptNodeFormView.vue'),
+          meta: { title: '新增知识节点' },
+        },
+        {
+          path: 'concepts/:id/edit',
+          name: 'concept-edit',
+          component: () => import('@/views/concepts/ConceptNodeFormView.vue'),
+          meta: { title: '编辑概念节点' },
+        },
+        {
+          path: 'concepts/exercises/:setId/history',
+          name: 'concept-exercise-history',
+          component: () => import('@/views/concepts/ConceptExerciseHistoryView.vue'),
+          meta: { title: '做题记录' },
+        },
+        {
+          path: 'concepts/exercises/:setId/attempts/:attemptId',
+          name: 'concept-exercise-attempt',
+          component: () => import('@/views/concepts/ConceptExerciseAttemptView.vue'),
+          meta: { title: '做题记录' },
+        },
+        {
+          path: 'concepts/exercises/:setId',
+          name: 'concept-exercise',
+          component: () => import('@/views/concepts/ConceptExercisePracticeView.vue'),
+          meta: { title: '习题练习' },
+        },
+        {
+          path: 'concepts/:id/practice',
+          name: 'concept-practice',
+          component: () => import('@/views/concepts/ConceptExerciseSetupView.vue'),
+          meta: { title: '选择练习难度' },
+        },
+        {
+          path: 'concepts/:id/study',
+          name: 'concept-study',
+          component: () => import('@/views/concepts/ConceptStudyView.vue'),
+          meta: { title: '概念讲义' },
+        },
+        {
+          path: 'word-forms',
+          name: 'word-forms',
+          component: () => import('@/views/word-forms/WordFormHomeView.vue'),
+          meta: { title: '词形训练' },
+        },
+        {
+          path: 'word-forms/practice/:sessionId',
+          name: 'word-form-practice',
+          component: () => import('@/views/word-forms/WordFormPracticeView.vue'),
+          meta: { title: '词形训练' },
         },
         {
           path: 'grammar',
@@ -182,7 +248,7 @@ router.beforeEach(async (to) => {
         ? { name: auth.isOnboarded ? 'dashboard' : 'onboarding' }
         : { name: 'login' }
     }
-    if (auth.isAuthenticated && (to.name === 'login' || to.name === 'setup')) {
+    if (auth.isAuthenticated && (to.name === 'login' || to.name === 'register' || to.name === 'setup')) {
       return { name: auth.isOnboarded ? 'dashboard' : 'onboarding' }
     }
     return true
