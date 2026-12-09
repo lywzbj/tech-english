@@ -90,6 +90,40 @@ export interface ConceptNodeUpdateRequest {
   contentMd?: string | null
 }
 
+// ---- 概念讲义个人笔记（选中批注 / 整节笔记） ----
+
+/** 只影响标签与高亮颜色，不参与 AI；同一段原文每人每个节点只留一条。 */
+export type ConceptNoteType = 'SUPPLEMENT' | 'CORRECTION' | 'QUESTION'
+
+export interface ConceptNote {
+  id: number
+  noteType: ConceptNoteType
+  selectedText?: string | null
+  contextText?: string | null
+  headingId?: string | null
+  headingText?: string | null
+  blockIndex?: number | null
+  content: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ConceptNoteCreateRequest {
+  noteType: ConceptNoteType
+  /** 不传或为空表示整节笔记。 */
+  selectedText?: string
+  contextText?: string
+  headingId?: string
+  headingText?: string
+  blockIndex?: number | null
+  content: string
+}
+
+export interface ConceptNoteUpdateRequest {
+  noteType: ConceptNoteType
+  content: string
+}
+
 /** 概念知识 AI 习题：难度由后端枚举固定题型构成，前端只负责展示。 */
 export type ConceptExerciseDifficultyCode =
   | 'BEGINNER'

@@ -62,8 +62,8 @@ content:   grammar_topic, grammar_lesson, concept_node, concept_exercise_set,
            question, vocab_entry, reading_article, reading_question,
            word_form_item
 learning:  grammar_progress, exercise_attempt, question_attempt, concept_exercise_attempt,
-           user_vocab, vocab_review, reading_session, learning_event, word_form_session,
-           word_form_session_item, word_form_progress
+           concept_note, user_vocab, vocab_review, reading_session, learning_event,
+           word_form_session, word_form_session_item, word_form_progress
 planning:  study_task
 AI:        ai_call_log
 vector:    embedding_document (+ optional SQLite vec0 table embedding_vec)
@@ -80,6 +80,8 @@ Every graded submission also writes one `concept_exercise_attempt` row with the 
 Grading is rule-based for choice/composite items (partial credit per sub-question) and uses the `exercise-judge` prompt for sentence-making/rewriting; a judge failure degrades those items to zero with a retry hint instead of losing the attempt.
 
 `ConceptTreeSeeder` writes the built-in grammar skeleton (`seed/concept-tree.json`) only while the root still has no children: 初中 / 高中 / 英语四级 / 英语六级 / 雅思 7 分, 5 stages, 17 categories and 104 knowledge points. A leaf may reference a Markdown file under `seed/concepts/` plus a summary; the 12 初中「词法基础」nodes ship with lectures, and leaves without a lecture stay empty so lectures are authored per node later. Once the tree is populated the seeder never adds or resurrects nodes.
+
+`concept_note` stores a learner's private notes on a lecture: an anchored passage (`selected_text` + `text_hash` + `block_index` + nearest heading) or a whole-node note (anchor columns null). Both are scoped by `user_id`; the global lecture is never mutated. Deleting a concept node cascades to its notes and concept exercise sets.
 
 `WordFormSeeder` syncs the word-form bank from `seed/word-forms/*.json` by `item_key` on every boot: missing items are inserted, existing text is updated, and rows removed from the JSON are left alone so learner progress survives. The bank has 9 categories and 410 items; prompts are generated from the category, and countability items carry their choice list.
 

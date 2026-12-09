@@ -8,6 +8,7 @@ import QuestionComposite from '@/components/question/QuestionComposite.vue'
 import QuestionOpen from '@/components/question/QuestionOpen.vue'
 import ConceptExerciseResult from '@/components/concept/ConceptExerciseResult.vue'
 import ContentDrawer from '@/components/common/ContentDrawer.vue'
+import WordCollectToolbar from '@/components/common/WordCollectToolbar.vue'
 import { conceptExerciseApi } from '@/api'
 import { errorMessage } from '@/utils/error'
 import { examTypeLabel, isChoiceType, isCompositeType } from '@/utils/exam'
@@ -29,6 +30,11 @@ const result = ref<ConceptExerciseSubmitResponse | null>(null)
 const focusIndex = ref(0)
 const mapOpen = ref(false)
 const answers = reactive<Record<number, string>>({})
+/** 题干/选项/材料里的选词收生词：只收词，不查词、不展示释义。 */
+const pageRoot = ref<HTMLElement | null>(null)
+const vocabSource = computed(() =>
+  paper.value ? `${paper.value.conceptName} · ${paper.value.difficultyLabel}`.slice(0, 120) : '概念练习',
+)
 
 const answeredCount = computed(() => {
   if (!paper.value) return 0
@@ -150,7 +156,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="page concept-practice-page">
+  <div ref="pageRoot" class="page concept-practice-page">
     <div class="practice-topbar">
       <button type="button" class="back-link" @click="backToSetup">← 返回难度选择</button>
       <button type="button" class="back-link" @click="openHistory">做题记录</button>
@@ -316,6 +322,8 @@ onMounted(load)
         </ContentDrawer>
       </template>
     </template>
+
+    <WordCollectToolbar :root="pageRoot" origin="concept-practice" :source-doc="vocabSource" />
   </div>
 </template>
 

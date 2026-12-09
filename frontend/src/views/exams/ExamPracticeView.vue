@@ -6,6 +6,7 @@ import QuestionChoice from '@/components/question/QuestionChoice.vue'
 import QuestionComposite from '@/components/question/QuestionComposite.vue'
 import QuestionOpen from '@/components/question/QuestionOpen.vue'
 import ExamResultPanel from '@/components/exam/ExamResultPanel.vue'
+import WordCollectToolbar from '@/components/common/WordCollectToolbar.vue'
 import { examsApi } from '@/api'
 import { errorMessage } from '@/utils/error'
 import { examTypeLabel, fmtClock, isChoiceType, isCompositeType } from '@/utils/exam'
@@ -23,6 +24,9 @@ const autoSubmitted = ref(false)
 const result = ref<ExamSubmitResponse | null>(null)
 const focusIndex = ref(0)
 const answers = reactive<Record<number, string>>({})
+/** 题干/材料/选项里的选词收生词：只收词，不查词、不展示释义。 */
+const pageRoot = ref<HTMLElement | null>(null)
+const vocabSource = computed(() => (started.value?.paperName ?? '').slice(0, 120))
 
 /* ---- 倒计时：以服务端 deadline 为准，本地每秒刷新，归零自动交卷 ---- */
 const remainingSeconds = ref(0)
@@ -141,7 +145,7 @@ onBeforeUnmount(stopTicker)
 </script>
 
 <template>
-  <div class="page practice-page">
+  <div ref="pageRoot" class="page practice-page">
     <div class="practice-topbar">
       <button type="button" class="back-link" @click="router.push(`/exams/${paperId}`)">
         ← 返回试卷
@@ -268,6 +272,8 @@ onBeforeUnmount(stopTicker)
         </div>
       </template>
     </template>
+
+    <WordCollectToolbar :root="pageRoot" origin="exam-practice" :source-doc="vocabSource" />
   </div>
 </template>
 

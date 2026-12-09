@@ -90,14 +90,20 @@ interface BlockText {
   positions: TextPosition[]
 }
 
-const BLOCK_SELECTOR = 'p, li, h2, h3, h4, h5, blockquote, pre, td, th'
+export const BLOCK_SELECTOR = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th'
 
 /**
  * Top-level blocks under `root`. A `<p>` nested in a `<li>` is covered by the
- * list item's map, so the same text is never measured (or wrapped) twice.
+ * list item's map, so the same text is never measured (or wrapped) twice. When
+ * `root` itself is a block (the concept page scopes wrapping to one paragraph),
+ * it is the only block in scope.
  */
 function topLevelBlocks(root: Element): Element[] {
-  return Array.from(root.querySelectorAll(BLOCK_SELECTOR)).filter((block) => {
+  const blocks = Array.from(root.querySelectorAll(BLOCK_SELECTOR))
+  if (root.matches(BLOCK_SELECTOR)) {
+    blocks.unshift(root)
+  }
+  return blocks.filter((block) => {
     const ancestor = block.parentElement?.closest(BLOCK_SELECTOR)
     return !ancestor || !root.contains(ancestor)
   })
@@ -217,6 +223,17 @@ export function wrapTextMatches(
     }
   }
   return wrapped
+}
+
+/**
+ * 从选中所在的块文本里抠出包含该词的原句（取不到就退化为整块文本）。
+ * 收生词时作为例句：做题页、阅读页都用这一份逻辑，保证入库口径一致。
+ */
+export function sentenceWithWord(blockText: string, word: string, maxLength = 300): string {
+  const block = normalizeForMatch(blockText)
+  const sentences = block.split(/(?<=[.!?])\s+/)
+  const hit = sentences.find((sentence) => sentence.toLowerCase().includes(word.toLowerCase()))
+  return (hit ?? block).trim().slice(0, maxLength)
 }
 
 /**

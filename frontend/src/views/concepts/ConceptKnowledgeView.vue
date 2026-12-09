@@ -153,11 +153,15 @@ async function removeNode(node: ConceptTreeNode) {
     return
   }
   try {
-    await ElMessageBox.confirm(`删除「${node.name}」后不可恢复，确认删除？`, '删除节点', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning',
-    })
+    await ElMessageBox.confirm(
+      `删除「${node.name}」后不可恢复，节点下的讲义笔记也会一并删除，确认删除？`,
+      '删除节点',
+      {
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+        type: 'warning',
+      },
+    )
   } catch {
     return
   }

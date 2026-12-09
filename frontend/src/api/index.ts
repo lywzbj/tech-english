@@ -16,6 +16,9 @@ import type {
   ConceptNodeCreateRequest,
   ConceptNodeDetail,
   ConceptNodeUpdateRequest,
+  ConceptNote,
+  ConceptNoteCreateRequest,
+  ConceptNoteUpdateRequest,
   ConceptTree,
   Dashboard,
   ExamDraftItem,
@@ -99,6 +102,18 @@ export const conceptApi = {
   updateNode: (id: number, body: ConceptNodeUpdateRequest) =>
     http.put<ConceptNodeDetail>(`/concepts/nodes/${id}`, body).then((r) => r.data),
   removeNode: (id: number) => http.delete(`/concepts/nodes/${id}`).then(() => undefined),
+}
+
+export const conceptNoteApi = {
+  list: (nodeId: number) =>
+    http
+      .get<{ notes: ConceptNote[] }>(`/concepts/nodes/${nodeId}/notes`)
+      .then((r) => r.data.notes),
+  create: (nodeId: number, body: ConceptNoteCreateRequest) =>
+    http.post<ConceptNote>(`/concepts/nodes/${nodeId}/notes`, body).then((r) => r.data),
+  update: (noteId: number, body: ConceptNoteUpdateRequest) =>
+    http.put<ConceptNote>(`/concepts/notes/${noteId}`, body).then((r) => r.data),
+  remove: (noteId: number) => http.delete(`/concepts/notes/${noteId}`).then(() => undefined),
 }
 
 export const conceptExerciseApi = {
