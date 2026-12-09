@@ -40,4 +40,27 @@ public interface QuestionAttemptRepository extends JpaRepository<QuestionAttempt
 
     List<QuestionAttempt> findByUserIdAndDomainAndQuestionKeyIn(Long userId, String domain,
                                                                 List<String> questionKeys);
+
+    /**
+     * Concept sub-point stats: for every section label of the learner's own
+     * concept papers, return {@code [label, attempts, wrong]}. Labels live on
+     * {@code question.sub_point}; deleted question rows are ignored so a removed
+     * paper cannot skew future generation.
+     */
+    @Query("""
+            select q.subPoint, count(a.id),
+                   sum(case when a.correct = false then 1 else 0 end)
+            from QuestionAttempt a, Question q
+            where a.questionKey = q.questionKey
+              and a.userId = :userId
+              and a.domain = :domain
+              and q.conceptSetId in :setIds
+              and q.deleted = 0
+              and q.subPoint is not null
+              and q.subPoint <> ''
+            group by q.subPoint
+            """)
+    List<Object[]> conceptSubPointStats(@Param("userId") Long userId,
+                                        @Param("domain") String domain,
+                                        @Param("setIds") List<Long> setIds);
 }

@@ -72,7 +72,7 @@ async function submit() {
       </el-button>
     </el-form>
     <p class="hint">
-      首次使用？<router-link to="/setup">创建账号</router-link>
+      还没有账号？<router-link to="/register">创建账号</router-link>
     </p>
     <p class="local">本机应用 · 数据保存在本机 SQLite</p>
   </AuthFrame>

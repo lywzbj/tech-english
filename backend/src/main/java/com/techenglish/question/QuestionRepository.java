@@ -2,6 +2,7 @@ package com.techenglish.question;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface QuestionRepository extends JpaRepository<Question, Long> {
@@ -15,4 +16,11 @@ public interface QuestionRepository extends JpaRepository<Question, Long> {
 
     /** One self-test paper: the AI rows generated for a quiz set. */
     List<Question> findByDomainAndQuizSetIdOrderBySortOrderAsc(String domain, Long quizSetId);
+
+    /** One concept practice set, in display order. */
+    List<Question> findByConceptSetIdAndDeletedOrderBySortOrderAsc(Long conceptSetId, Integer deleted);
+
+    /** Recent concept practice prompts used to avoid repeating the same items. */
+    List<Question> findByConceptSetIdInAndDeletedOrderBySortOrderAsc(Collection<Long> conceptSetIds,
+                                                                     Integer deleted);
 }

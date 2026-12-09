@@ -153,7 +153,8 @@ class AiGatewayTest {
     }
 
     private AiGateway gateway(AiProperties properties, ChatModel model, AiCallLogRepository repository) {
-        return new AiGateway(properties, ChatClient.builder(model).build(), new PromptRegistry(properties),
+        ChatClient client = ChatClient.builder(model).build();
+        return new AiGateway(properties, client, client, new PromptRegistry(properties),
                 objectMapper, repository);
     }
 

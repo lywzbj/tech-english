@@ -1,0 +1,45 @@
+import type { ConceptTreeNode } from '@/types/api'
+
+/** Depth-first flattening in the same order the left tree renders nodes. */
+export function flattenConceptTree(root: ConceptTreeNode): ConceptTreeNode[] {
+  const result: ConceptTreeNode[] = []
+  const walk = (node: ConceptTreeNode) => {
+    result.push(node)
+    node.children.forEach(walk)
+  }
+  walk(root)
+  return result
+}
+
+export function findConceptNode(root: ConceptTreeNode, id: number): ConceptTreeNode | null {
+  if (root.id === id) return root
+  for (const child of root.children) {
+    const found = findConceptNode(child, id)
+    if (found) return found
+  }
+  return null
+}
+
+export interface ConceptParentOption {
+  id: number
+  name: string
+  nodeType: ConceptTreeNode['nodeType']
+  children: ConceptParentOption[]
+}
+
+/**
+ * Options for the "上级节点" tree-select. Passing excludeId removes that node
+ * and its whole subtree, so an edit can never make a node its own ancestor.
+ * The root stays selectable for top-level nodes.
+ */
+export function buildParentOptions(root: ConceptTreeNode, excludeId?: number): ConceptParentOption[] {
+  const walk = (node: ConceptTreeNode): ConceptParentOption | null => {
+    if (node.id === excludeId) return null
+    const children = node.children
+      .map(walk)
+      .filter((child): child is ConceptParentOption => child !== null)
+    return { id: node.id, name: node.name, nodeType: node.nodeType, children }
+  }
+  const option = walk(root)
+  return option ? [option] : []
+}

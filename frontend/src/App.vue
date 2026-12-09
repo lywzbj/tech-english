@@ -8,7 +8,8 @@ const router = useRouter()
 
 function handleExpired() {
   auth.clearSession()
-  if (router.currentRoute.value.name !== 'login' && router.currentRoute.value.name !== 'setup') {
+  const authPages = ['login', 'register', 'setup']
+  if (!authPages.includes(String(router.currentRoute.value.name))) {
     router.replace({ name: auth.setupRequired ? 'setup' : 'login' })
   }
 }

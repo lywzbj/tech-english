@@ -14,6 +14,7 @@ import org.springframework.ai.converter.StructuredOutputConverter;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.ResponseFormat;
 import org.springframework.ai.retry.NonTransientAiException;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -31,17 +32,21 @@ public class AiGateway {
     private static final String PURPOSE_EXERCISE_JUDGE = "exercise-judge";
     private static final String PURPOSE_EXAM_IMPORT = "exam-import";
     private static final String PURPOSE_EXAM_GRADE = "exam-grade";
+    private static final String PURPOSE_CONCEPT_GEN = "concept-exercise-gen";
     /**
      * Output budget for the exam purposes, independent of the global (often small) default.
      * Generous on purpose: a dense chunk (e.g. 10 MCQs with explanations) can run past 3000
      * tokens, and one truncated reply used to fail the whole paper import.
      */
     private static final int EXAM_OUTPUT_TOKENS = 20_000;
+    /** One concept-practice section: up to 21 objective items or 3 passages with sub-questions. */
+    private static final int CONCEPT_OUTPUT_TOKENS = 12_000;
     private static final double TEMPERATURE = 0.2;
     private static final Logger log = LoggerFactory.getLogger(AiGateway.class);
 
     private final AiProperties properties;
     private final ChatClient aiChatClient;
+    private final ChatClient aiHeavyChatClient;
     private final PromptRegistry promptRegistry;
     private final StructuredOutputConverter<AiDtos.ExplainPayload> outputConverter;
     private final StructuredOutputConverter<PreviewDtos.PreviewPayload> previewConverter;
@@ -53,12 +58,17 @@ public class AiGateway {
     private final StructuredOutputConverter<GrammarGenDtos.JudgePayload> exerciseJudgeConverter;
     private final StructuredOutputConverter<ExamDtos.ExamImportPayload> examImportConverter;
     private final StructuredOutputConverter<ExamDtos.ExamGradePayload> examGradeConverter;
+    private final StructuredOutputConverter<ConceptGenDtos.Payload> conceptGenConverter;
     private final AiCallLogRepository aiCallLogRepository;
 
-    public AiGateway(AiProperties properties, ChatClient aiChatClient, PromptRegistry promptRegistry,
+    public AiGateway(AiProperties properties,
+                     @Qualifier("aiChatClient") ChatClient aiChatClient,
+                     @Qualifier("aiHeavyChatClient") ChatClient aiHeavyChatClient,
+                     PromptRegistry promptRegistry,
                      ObjectMapper objectMapper, AiCallLogRepository aiCallLogRepository) {
         this.properties = properties;
         this.aiChatClient = aiChatClient;
+        this.aiHeavyChatClient = aiHeavyChatClient;
         this.promptRegistry = promptRegistry;
         this.outputConverter = new TolerantConverter<>(
                 new BeanOutputConverter<>(AiDtos.ExplainPayload.class, objectMapper));
@@ -80,6 +90,8 @@ public class AiGateway {
                 new BeanOutputConverter<>(ExamDtos.ExamImportPayload.class, objectMapper));
         this.examGradeConverter = new TolerantConverter<>(
                 new BeanOutputConverter<>(ExamDtos.ExamGradePayload.class, objectMapper));
+        this.conceptGenConverter = new TolerantConverter<>(
+                new BeanOutputConverter<>(ConceptGenDtos.Payload.class, objectMapper));
         this.aiCallLogRepository = aiCallLogRepository;
     }
 
@@ -307,6 +319,21 @@ public class AiGateway {
     }
 
     /**
+     * Generates one section (OBJECTIVE / CLOZE / READING) of a concept practice
+     * paper. The output is large (up to 21 objective items or three passages with
+     * sub-questions), so this purpose uses the heavy client and its own token
+     * budget. The concept service validates and retries a short section before
+     * persisting a set.
+     */
+    public ConceptGenDtos.Response generateConceptExercises(Long userId, Map<String, String> vars) {
+        ConceptGenDtos.Payload payload = callStructuredHeavy(PURPOSE_CONCEPT_GEN, userId, vars,
+                conceptGenConverter, "AI 出题失败，请重试", CONCEPT_OUTPUT_TOKENS);
+        return new ConceptGenDtos.Response(providerName(), properties.getModel(),
+                promptRegistry.versionLabel(PURPOSE_CONCEPT_GEN),
+                payload.items() == null ? List.of() : payload.items());
+    }
+
+    /**
      * Turns one text section of an uploaded exam paper into draft questions.
      * Strict like the other generators: half-parsed output is a retry error, and
      * nothing is persisted here — the exam service validates every item and the
@@ -341,13 +368,28 @@ public class AiGateway {
      */
     private <T> T callStructured(String purpose, Long userId, Map<String, String> vars,
                                  StructuredOutputConverter<T> converter, String failMessage) {
-        return callStructured(purpose, userId, vars, converter, failMessage, properties.getMaxOutputTokens());
+        return callStructured(purpose, userId, vars, converter, failMessage,
+                properties.getMaxOutputTokens(), aiChatClient);
     }
 
     /** Same strict path, with a per-purpose output-token budget (exam calls need more). */
     private <T> T callStructured(String purpose, Long userId, Map<String, String> vars,
                                  StructuredOutputConverter<T> converter, String failMessage,
                                  int maxOutputTokens) {
+        return callStructured(purpose, userId, vars, converter, failMessage, maxOutputTokens, aiChatClient);
+    }
+
+    /** Long-running generation path: same strictness, heavier read timeout. */
+    private <T> T callStructuredHeavy(String purpose, Long userId, Map<String, String> vars,
+                                      StructuredOutputConverter<T> converter, String failMessage,
+                                      int maxOutputTokens) {
+        return callStructured(purpose, userId, vars, converter, failMessage, maxOutputTokens, aiHeavyChatClient);
+    }
+
+    /** Same strict path, with an explicit client (interactive vs heavy generation). */
+    private <T> T callStructured(String purpose, Long userId, Map<String, String> vars,
+                                 StructuredOutputConverter<T> converter, String failMessage,
+                                 int maxOutputTokens, ChatClient client) {
         String provider = providerName();
         String systemPrompt = promptRegistry.systemPrompt(purpose);
         String userPrompt = promptRegistry.render(purpose, vars);
@@ -363,7 +405,7 @@ public class AiGateway {
             if (!properties.configured()) {
                 throw ApiException.unavailable("未配置 AI_API_KEY / AI_BASE_URL，请在 .env 或环境变量中设置");
             }
-            ResponseEntity<ChatResponse, T> response = aiChatClient.prompt()
+            ResponseEntity<ChatResponse, T> response = client.prompt()
                     .system(systemPrompt)
                     .user(userPrompt)
                     .options(chatOptions(maxOutputTokens))

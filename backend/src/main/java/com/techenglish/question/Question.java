@@ -29,6 +29,7 @@ public class Question extends BaseEntity {
     public static final String DOMAIN_GRAMMAR = "GRAMMAR";
     public static final String DOMAIN_READING = "READING";
     public static final String DOMAIN_EXAM = "EXAM";
+    public static final String DOMAIN_CONCEPT = "CONCEPT";
 
     /** Key scheme for legacy grammar seed questions materialised from grammar_lesson.exercises_json. */
     public static String seedKey(Long topicId, String legacyId) {
@@ -53,6 +54,17 @@ public class Question extends BaseEntity {
     /** 由哪一次自测套卷生成（仅阅读 AI 自测题）。 */
     @Column(name = "quiz_set_id")
     private Long quizSetId;
+
+    /** 由哪一套概念知识练习生成（仅概念习题）；删除套卷时级联删除题目行。 */
+    @Column(name = "concept_set_id")
+    private Long conceptSetId;
+
+    /**
+     * 概念习题的细分知识点标签，取自习讲义段落标题（如「名词所有格」）。
+     * 练习页不下发；交卷结算和历史记录用它定位薄弱点，并调高后续出题权重。
+     */
+    @Column(name = "sub_point", length = 120)
+    private String subPoint;
 
     /** MCQ / TRANSFORM / TRANSLATE / PRODUCE / TRUE_FALSE / HEADING / SHORT_ANSWER / FILL_BLANK / WRITING / CLOZE / READING. */
     @Column(name = "question_type", nullable = false, length = 20)

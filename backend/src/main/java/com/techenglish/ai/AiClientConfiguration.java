@@ -11,6 +11,7 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -33,17 +34,36 @@ public class AiClientConfiguration {
     @Bean
     public ChatModel aiChatModel(AiProperties properties, ObjectMapper objectMapper,
                                  ObjectProvider<ObservationRegistry> observationRegistry) {
+        return chatModel(properties, objectMapper, observationRegistry,
+                Math.max(1, properties.getTimeoutSeconds()), "interactive");
+    }
+
+    /**
+     * Same provider, longer read timeout. Concept practice generation can emit
+     * thousands of tokens and routinely needs more than the interactive 45s.
+     */
+    @Bean
+    public ChatModel aiHeavyChatModel(AiProperties properties, ObjectMapper objectMapper,
+                                      ObjectProvider<ObservationRegistry> observationRegistry) {
+        return chatModel(properties, objectMapper, observationRegistry,
+                Math.max(1, properties.getHeavyTimeoutSeconds()), "heavy");
+    }
+
+    private static ChatModel chatModel(AiProperties properties, ObjectMapper objectMapper,
+                                       ObjectProvider<ObservationRegistry> observationRegistry,
+                                       int timeoutSeconds, String role) {
         if (!properties.remote()) {
-            log.info("AI chat model: offline mock (app.ai.provider={})", properties.getProvider());
+            log.info("AI chat model: offline mock (app.ai.provider={}, role={})",
+                    properties.getProvider(), role);
             return new MockChatModel(objectMapper);
         }
         // The API key itself is never logged — presence only.
-        log.info("AI chat model: provider={} model={} baseUrl={} timeoutSeconds={} apiKeyPresent={}",
+        log.info("AI chat model: provider={} model={} baseUrl={} role={} timeoutSeconds={} apiKeyPresent={}",
                 properties.getProvider(), properties.getModel(), normalizeBaseUrl(properties.getBaseUrl()),
-                Math.max(1, properties.getTimeoutSeconds()),
+                role, timeoutSeconds,
                 properties.getApiKey() != null && !properties.getApiKey().isBlank());
         return OpenAiChatModel.builder()
-                .openAiApi(openAiApi(properties))
+                .openAiApi(openAiApi(properties, timeoutSeconds))
                 .defaultOptions(OpenAiChatOptions.builder()
                         .model(properties.getModel())
                         .build())
@@ -53,12 +73,16 @@ public class AiClientConfiguration {
     }
 
     @Bean
-    public ChatClient aiChatClient(ChatModel aiChatModel) {
+    public ChatClient aiChatClient(@Qualifier("aiChatModel") ChatModel aiChatModel) {
         return ChatClient.builder(aiChatModel).build();
     }
 
-    private static OpenAiApi openAiApi(AiProperties properties) {
-        int timeoutSeconds = Math.max(1, properties.getTimeoutSeconds());
+    @Bean
+    public ChatClient aiHeavyChatClient(@Qualifier("aiHeavyChatModel") ChatModel aiHeavyChatModel) {
+        return ChatClient.builder(aiHeavyChatModel).build();
+    }
+
+    private static OpenAiApi openAiApi(AiProperties properties, int timeoutSeconds) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(Math.min(10, timeoutSeconds)));
         requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));

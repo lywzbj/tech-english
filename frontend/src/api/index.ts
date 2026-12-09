@@ -5,6 +5,18 @@ import type {
   AttemptsResponse,
   AuthResponse,
   BossDrawResponse,
+  ConceptDirectoryCreateRequest,
+  ConceptExerciseAnswerItem,
+  ConceptExerciseAttemptDetail,
+  ConceptExerciseAttemptHistory,
+  ConceptExerciseDifficultyCode,
+  ConceptExerciseSetDetail,
+  ConceptExerciseSetup,
+  ConceptExerciseSubmitResponse,
+  ConceptNodeCreateRequest,
+  ConceptNodeDetail,
+  ConceptNodeUpdateRequest,
+  ConceptTree,
   Dashboard,
   ExamDraftItem,
   ExamImportDraft,
@@ -54,12 +66,20 @@ import type {
   VocabularyBatchResponse,
   VocabularyListResponse,
   WeekPlan,
+  WordFormAnswerResponse,
+  WordFormOverview,
+  WordFormSessionDetail,
+  WordFormSessionResult,
+  WordFormStartRequest,
+  WordFormStartResponse,
 } from '@/types/api'
 
 export const authApi = {
   setupStatus: () => http.get<SetupStatus>('/setup/status').then((r) => r.data),
   setup: (body: { email: string; password: string; displayName: string }) =>
     http.post<AuthResponse>('/setup', body).then((r) => r.data),
+  register: (body: { email: string; password: string; displayName: string }) =>
+    http.post<AuthResponse>('/auth/register', body).then((r) => r.data),
   login: (body: { email: string; password: string }) =>
     http.post<AuthResponse>('/auth/login', body).then((r) => r.data),
   refresh: () => http.post<AuthResponse>('/auth/refresh').then((r) => r.data),
@@ -67,6 +87,54 @@ export const authApi = {
   me: () => http.get<MeResponse>('/me').then((r) => r.data),
   updateProfile: (body: ProfileUpdateRequest) =>
     http.put<MeResponse>('/me/profile', body).then((r) => r.data),
+}
+
+export const conceptApi = {
+  tree: () => http.get<ConceptTree>('/concepts/tree').then((r) => r.data),
+  node: (id: number) => http.get<ConceptNodeDetail>(`/concepts/nodes/${id}`).then((r) => r.data),
+  createDirectory: (body: ConceptDirectoryCreateRequest) =>
+    http.post<ConceptNodeDetail>('/concepts/directories', body).then((r) => r.data),
+  createNode: (body: ConceptNodeCreateRequest) =>
+    http.post<ConceptNodeDetail>('/concepts/nodes', body).then((r) => r.data),
+  updateNode: (id: number, body: ConceptNodeUpdateRequest) =>
+    http.put<ConceptNodeDetail>(`/concepts/nodes/${id}`, body).then((r) => r.data),
+  removeNode: (id: number) => http.delete(`/concepts/nodes/${id}`).then(() => undefined),
+}
+
+export const conceptExerciseApi = {
+  /** 难度元数据 + 当前用户在该知识点下已生成的套卷。 */
+  setup: (nodeId: number) =>
+    http.get<ConceptExerciseSetup>(`/concepts/nodes/${nodeId}/exercises`).then((r) => r.data),
+  /** 同步出题可能持续 1–3 分钟，超时给足 5 分钟。 */
+  generate: (nodeId: number, difficulty: ConceptExerciseDifficultyCode) =>
+    http
+      .post<ConceptExerciseSetDetail>(
+        `/concepts/nodes/${nodeId}/exercises`,
+        { difficulty },
+        { timeout: 300_000 },
+      )
+      .then((r) => r.data),
+  detail: (setId: number) =>
+    http.get<ConceptExerciseSetDetail>(`/concepts/exercises/${setId}`).then((r) => r.data),
+  /** 造句/改写由 AI 判分，超时放宽。 */
+  submit: (setId: number, answers: ConceptExerciseAnswerItem[]) =>
+    http
+      .post<ConceptExerciseSubmitResponse>(
+        `/concepts/exercises/${setId}/attempts`,
+        { answers },
+        { timeout: 180_000 },
+      )
+      .then((r) => r.data),
+  /** 某套练习的历次交卷记录（新→旧）。 */
+  history: (setId: number) =>
+    http
+      .get<ConceptExerciseAttemptHistory>(`/concepts/exercises/${setId}/attempts`)
+      .then((r) => r.data),
+  /** 某一次交卷的逐题回顾快照。 */
+  attempt: (setId: number, attemptId: number) =>
+    http
+      .get<ConceptExerciseAttemptDetail>(`/concepts/exercises/${setId}/attempts/${attemptId}`)
+      .then((r) => r.data),
 }
 
 export const grammarApi = {
@@ -249,4 +317,26 @@ export const searchApi = {
   query: (q: string, limit = 8) =>
     http.get<SearchResponse>('/search', { params: { q, limit } }).then((r) => r.data),
   status: () => http.get<VectorStatus>('/search/status').then((r) => r.data),
+}
+
+export const wordFormApi = {
+  overview: (level?: number | null) =>
+    http
+      .get<WordFormOverview>('/word-forms/overview', {
+        params: level == null ? {} : { level },
+      })
+      .then((r) => r.data),
+  start: (body: WordFormStartRequest) =>
+    http.post<WordFormStartResponse>('/word-forms/sessions', body).then((r) => r.data),
+  session: (sessionId: number) =>
+    http.get<WordFormSessionDetail>(`/word-forms/sessions/${sessionId}`).then((r) => r.data),
+  answer: (sessionId: number, itemId: number, answer: string) =>
+    http
+      .post<WordFormAnswerResponse>(`/word-forms/sessions/${sessionId}/answers`, {
+        itemId,
+        answer,
+      })
+      .then((r) => r.data),
+  finish: (sessionId: number) =>
+    http.post<WordFormSessionResult>(`/word-forms/sessions/${sessionId}/finish`).then((r) => r.data),
 }

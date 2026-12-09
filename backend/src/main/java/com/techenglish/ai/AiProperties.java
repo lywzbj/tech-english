@@ -29,6 +29,12 @@ public class AiProperties {
     private String model = "deepseek-flash";
     private int maxOutputTokens = 3000;
     private int timeoutSeconds = 45;
+    /**
+     * Read timeout for the one-shot concept-practice generators. A 25-item paper
+     * (three reading passages plus three cloze passages) needs minutes, far beyond
+     * the interactive 45s budget, so that purpose gets its own client.
+     */
+    private int heavyTimeoutSeconds = 180;
 
     /**
      * Active prompt version per purpose. PromptRegistry loads
@@ -49,7 +55,8 @@ public class AiProperties {
             Map.entry("vocab-judge", "v1"),      // 读后结算:猜词判定
             Map.entry("vocab-scan", "v1"),       // 读后结算:漏网高价值词扫描
             Map.entry("exam-import", "v1"),      // 试卷 Word 导入:文本抽题
-            Map.entry("exam-grade", "v1")));     // 试卷主观题 AI 评分
+            Map.entry("exam-grade", "v1"),       // 试卷主观题 AI 评分
+            Map.entry("concept-exercise-gen", "v3"))); // 概念知识习题出题(选择/判断/造句/改写/完形/阅读)
 
     public boolean remote() {
         return !PROVIDER_MOCK.equalsIgnoreCase(provider);

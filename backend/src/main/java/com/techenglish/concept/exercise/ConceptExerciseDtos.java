@@ -1,0 +1,211 @@
+package com.techenglish.concept.exercise;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * Wire DTOs for concept-practice papers. Answers, explanations and sub-question
+ * answers never leave the server before grading: {@link SetDetail} carries only
+ * prompts, options and the shared passage.
+ */
+public final class ConceptExerciseDtos {
+
+    private ConceptExerciseDtos() {
+    }
+
+    /** Difficulty page: concept header, level metadata, AI availability and generated sets. */
+    public record SetupResponse(
+            Long nodeId,
+            String conceptName,
+            String summary,
+            String cefrLevel,
+            String recommendedDifficulty,
+            boolean aiConfigured,
+            List<LevelDto> levels,
+            List<SubPointStatDto> subPoints,
+            List<SetSummary> sets
+    ) {
+    }
+
+    /** One lecture section with this learner's all-time accuracy on tagged items. */
+    public record SubPointStatDto(
+            String label,
+            int attempts,
+            int correct,
+            Integer accuracy,
+            boolean weak
+    ) {
+    }
+
+    /** One difficulty card; counts mirror {@link ConceptExerciseDifficulty}. */
+    public record LevelDto(
+            String code,
+            String label,
+            String target,
+            String cefrHint,
+            int totalQuestions,
+            int mcqCount,
+            int trueFalseCount,
+            int produceCount,
+            int transformCount,
+            int clozeCount,
+            int readingCount,
+            int clozeBlanks,
+            int readingQuestions,
+            int maxScore,
+            int estimatedMinutes
+    ) {
+    }
+
+    /** One historical set on the difficulty page. */
+    public record SetSummary(
+            Long id,
+            String difficulty,
+            String difficultyLabel,
+            int totalQuestions,
+            int maxScore,
+            int attemptCount,
+            /** Sittings with a stored review snapshot; older attempts predate this record. */
+            int historyCount,
+            Integer bestScore,
+            Instant createdAt,
+            Instant lastAttemptAt
+    ) {
+    }
+
+    /** Answer-free practice payload; only the owner can read it. */
+    public record SetDetail(
+            Long id,
+            Long conceptNodeId,
+            String conceptName,
+            String difficulty,
+            String difficultyLabel,
+            int totalQuestions,
+            int maxScore,
+            Instant createdAt,
+            List<QuestionView> questions
+    ) {
+    }
+
+    public record QuestionView(
+            int index,
+            String type,
+            String prompt,
+            List<String> options,
+            String material,
+            List<SubQuestionView> subQuestions
+    ) {
+    }
+
+    public record SubQuestionView(String stem, List<String> options) {
+    }
+
+    /** Difficulty code, e.g. {@code BEGINNER}. */
+    public record GenerateRequest(@NotBlank @Size(max = 30) String difficulty) {
+    }
+
+    /**
+     * One answer. {@code index} is the zero-based position in the set; composite
+     * answers are JSON arrays of sub-answers encoded as a string, matching the
+     * exam module's convention.
+     */
+    public record AnswerItem(
+            @NotNull Integer index,
+            @Size(max = 5000) String answer
+    ) {
+    }
+
+    public record SubmitRequest(
+            @NotNull @Size(max = 60) List<@Valid AnswerItem> answers
+    ) {
+    }
+
+    public record SubmitResponse(
+            int score,
+            int maxScore,
+            int percent,
+            int correctQuestions,
+            int totalQuestions,
+            String warning,
+            Instant submittedAt,
+            List<ResultItem> results
+    ) {
+    }
+
+    public record ResultItem(
+            int index,
+            String type,
+            String prompt,
+            List<String> options,
+            String yourAnswer,
+            String correctAnswer,
+            boolean correct,
+            int score,
+            int maxScore,
+            String feedback,
+            String explanation,
+            String judgedBy,
+            String material,
+            List<SubResult> subResults,
+            /** Lecture section this item was generated for; shown only after grading. */
+            String subPoint
+    ) {
+    }
+
+    /** One submitted sitting in the history list. */
+    public record AttemptSummary(
+            Long id,
+            int score,
+            int maxScore,
+            int percent,
+            int correctQuestions,
+            int totalQuestions,
+            Instant submittedAt
+    ) {
+    }
+
+    /** All sittings of one generated set, newest first. */
+    public record AttemptHistory(
+            Long setId,
+            Long conceptNodeId,
+            String conceptName,
+            String difficulty,
+            String difficultyLabel,
+            int totalQuestions,
+            int maxScore,
+            List<AttemptSummary> attempts
+    ) {
+    }
+
+    /** A stored sitting; {@code result} has the same shape the submit response used. */
+    public record AttemptDetail(
+            Long attemptId,
+            Long setId,
+            Long conceptNodeId,
+            String conceptName,
+            String difficulty,
+            String difficultyLabel,
+            int totalQuestions,
+            int maxScore,
+            Instant submittedAt,
+            SubmitResponse result
+    ) {
+    }
+
+    public record SubResult(
+            String stem,
+            List<String> options,
+            String yourAnswer,
+            String correctAnswer,
+            boolean correct,
+            int score,
+            int maxScore,
+            String explanation
+    ) {
+    }
+}

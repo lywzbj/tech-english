@@ -42,6 +42,221 @@ export interface ProfileUpdateRequest {
   onboardingCompleted?: boolean
 }
 
+/** 全局共享的概念知识树：ROOT 只在迁移中生成，DIRECTORY 无讲义，KNOWLEDGE 有讲义。 */
+export type ConceptNodeType = 'ROOT' | 'DIRECTORY' | 'KNOWLEDGE'
+
+export interface ConceptTreeNode {
+  id: number
+  parentId?: number | null
+  nodeType: ConceptNodeType
+  name: string
+  sortOrder: number
+  depth: number
+  hasContent: boolean
+  children: ConceptTreeNode[]
+}
+
+export interface ConceptTree {
+  root: ConceptTreeNode
+}
+
+export interface ConceptNodeDetail {
+  id: number
+  parentId?: number | null
+  nodeType: ConceptNodeType
+  name: string
+  summary?: string | null
+  contentMd?: string | null
+  depth: number
+  updatedAt?: string | null
+}
+
+export interface ConceptDirectoryCreateRequest {
+  parentId?: number | null
+  name: string
+}
+
+export interface ConceptNodeCreateRequest {
+  parentId?: number | null
+  name: string
+  summary?: string | null
+  contentMd: string
+}
+
+export interface ConceptNodeUpdateRequest {
+  parentId?: number | null
+  name: string
+  summary?: string | null
+  contentMd?: string | null
+}
+
+/** 概念知识 AI 习题：难度由后端枚举固定题型构成，前端只负责展示。 */
+export type ConceptExerciseDifficultyCode =
+  | 'BEGINNER'
+  | 'INTERMEDIATE'
+  | 'UPPER_INTERMEDIATE'
+  | 'ADVANCED'
+  | 'ULTIMATE'
+
+export interface ConceptExerciseLevel {
+  code: ConceptExerciseDifficultyCode
+  label: string
+  target: string
+  cefrHint: string
+  totalQuestions: number
+  mcqCount: number
+  trueFalseCount: number
+  produceCount: number
+  transformCount: number
+  clozeCount: number
+  readingCount: number
+  clozeBlanks: number
+  readingQuestions: number
+  maxScore: number
+  estimatedMinutes: number
+}
+
+export interface ConceptExerciseSetSummary {
+  id: number
+  difficulty: ConceptExerciseDifficultyCode
+  difficultyLabel: string
+  totalQuestions: number
+  maxScore: number
+  attemptCount: number
+  /** 有逐题快照的做题记录数；旧版本的交卷可能没有快照。 */
+  historyCount: number
+  bestScore?: number | null
+  createdAt: string
+  lastAttemptAt?: string | null
+}
+
+export interface ConceptSubPointStat {
+  label: string
+  attempts: number
+  correct: number
+  accuracy?: number | null
+  weak: boolean
+}
+
+export interface ConceptExerciseSetup {
+  nodeId: number
+  conceptName: string
+  summary?: string | null
+  cefrLevel: string
+  recommendedDifficulty: ConceptExerciseDifficultyCode
+  aiConfigured: boolean
+  levels: ConceptExerciseLevel[]
+  /** 讲义二级标题对应的细分知识点，以及当前账号的历史正确率。 */
+  subPoints: ConceptSubPointStat[]
+  sets: ConceptExerciseSetSummary[]
+}
+
+export interface ConceptExerciseSubQuestion {
+  stem: string
+  options: string[]
+}
+
+export interface ConceptExerciseQuestion {
+  index: number
+  type: string
+  prompt: string
+  options: string[]
+  material?: string | null
+  subQuestions: ConceptExerciseSubQuestion[]
+}
+
+export interface ConceptExerciseSetDetail {
+  id: number
+  conceptNodeId: number
+  conceptName: string
+  difficulty: ConceptExerciseDifficultyCode
+  difficultyLabel: string
+  totalQuestions: number
+  maxScore: number
+  createdAt: string
+  questions: ConceptExerciseQuestion[]
+}
+
+export interface ConceptExerciseAnswerItem {
+  index: number
+  answer: string
+}
+
+export interface ConceptExerciseSubResult {
+  stem: string
+  options: string[]
+  yourAnswer: string
+  correctAnswer: string
+  correct: boolean
+  score: number
+  maxScore: number
+  explanation: string
+}
+
+export interface ConceptExerciseResultItem {
+  index: number
+  type: string
+  prompt: string
+  options: string[]
+  yourAnswer: string
+  correctAnswer: string
+  correct: boolean
+  score: number
+  maxScore: number
+  feedback: string
+  explanation: string
+  judgedBy: string
+  material?: string | null
+  subResults: ConceptExerciseSubResult[]
+  /** 细分知识点，仅交卷后返回；练习中不展示。 */
+  subPoint?: string | null
+}
+
+export interface ConceptExerciseSubmitResponse {
+  score: number
+  maxScore: number
+  percent: number
+  correctQuestions: number
+  totalQuestions: number
+  warning?: string | null
+  submittedAt: string
+  results: ConceptExerciseResultItem[]
+}
+
+export interface ConceptExerciseAttemptSummary {
+  id: number
+  score: number
+  maxScore: number
+  percent: number
+  correctQuestions: number
+  totalQuestions: number
+  submittedAt: string
+}
+
+export interface ConceptExerciseAttemptHistory {
+  setId: number
+  conceptNodeId: number
+  conceptName: string
+  difficulty: ConceptExerciseDifficultyCode
+  difficultyLabel: string
+  totalQuestions: number
+  maxScore: number
+  attempts: ConceptExerciseAttemptSummary[]
+}
+
+export interface ConceptExerciseAttemptDetail {
+  attemptId: number
+  setId: number
+  conceptNodeId: number
+  conceptName: string
+  difficulty: ConceptExerciseDifficultyCode
+  difficultyLabel: string
+  totalQuestions: number
+  maxScore: number
+  submittedAt: string
+  result: ConceptExerciseSubmitResponse
+}
+
 export interface GrammarTopic {
   id: number
   slug: string
@@ -813,4 +1028,166 @@ export interface ExamSubmitResponse {
   elapsedSeconds: number | null
   submittedAt: string | null
   results: ExamResultItem[]
+}
+
+// ---- 词形变化训练 ---------------------------------------------------------
+
+export type WordFormCategoryCode =
+  | 'NOUN_PLURAL'
+  | 'NOUN_COUNTABILITY'
+  | 'ADJ_ADVERB'
+  | 'VERB_PAST'
+  | 'VERB_PAST_PARTICIPLE'
+  | 'VERB_THIRD_PERSON'
+  | 'VERB_PRESENT_PARTICIPLE'
+  | 'ADJ_COMPARATIVE'
+  | 'ADJ_SUPERLATIVE'
+
+export type WordFormMode = 'CATEGORY' | 'MIXED' | 'MISTAKE'
+
+export interface WordFormLevelStat {
+  value: number
+  label: string
+  itemCount: number
+}
+
+export interface WordFormCategoryStat {
+  code: WordFormCategoryCode
+  label: string
+  group: string
+  description: string
+  itemCount: number
+  answeredCount: number
+  correctCount: number
+  accuracy: number
+  mistakeCount: number
+}
+
+export interface WordFormUnfinishedSession {
+  id: number
+  mode: WordFormMode
+  modeLabel: string
+  category?: WordFormCategoryCode | null
+  categoryLabel?: string | null
+  answeredCount: number
+  totalQuestions: number
+}
+
+export interface WordFormSessionSummary {
+  id: number
+  mode: WordFormMode
+  modeLabel: string
+  category?: WordFormCategoryCode | null
+  categoryLabel?: string | null
+  totalQuestions: number
+  correctCount: number
+  percent: number
+  createdAt: string
+}
+
+export interface WordFormOverview {
+  totalItems: number
+  answeredCount: number
+  correctCount: number
+  accuracy: number
+  mistakeCount: number
+  todayAnswered: number
+  level?: number | null
+  levels: WordFormLevelStat[]
+  categories: WordFormCategoryStat[]
+  unfinished?: WordFormUnfinishedSession | null
+  recentSessions: WordFormSessionSummary[]
+}
+
+export interface WordFormQuestion {
+  itemId: number
+  category: WordFormCategoryCode
+  categoryLabel: string
+  level: number
+  levelLabel: string
+  prompt: string
+  hint?: string | null
+  options: string[]
+  answered: boolean
+  yourAnswer?: string | null
+  correct?: boolean | null
+  correctAnswer?: string | null
+  explanation?: string | null
+  example?: string | null
+}
+
+export interface WordFormSessionDetail {
+  id: number
+  mode: WordFormMode
+  modeLabel: string
+  category?: WordFormCategoryCode | null
+  categoryLabel?: string | null
+  level?: number | null
+  levelLabel: string
+  totalQuestions: number
+  answeredCount: number
+  correctCount: number
+  finished: boolean
+  createdAt: string
+  questions: WordFormQuestion[]
+}
+
+export interface WordFormStartRequest {
+  mode: WordFormMode
+  category?: WordFormCategoryCode | null
+  level?: number | null
+  count?: number
+}
+
+export interface WordFormStartResponse {
+  sessionId: number
+  totalQuestions: number
+}
+
+export interface WordFormAnswerResponse {
+  itemId: number
+  correct: boolean
+  correctAnswer: string
+  explanation: string
+  example?: string | null
+  answeredCount: number
+  correctCount: number
+}
+
+export interface WordFormCategoryResult {
+  category: WordFormCategoryCode
+  label: string
+  total: number
+  correct: number
+}
+
+export interface WordFormResultItem {
+  itemId: number
+  category: WordFormCategoryCode
+  categoryLabel: string
+  prompt: string
+  hint?: string | null
+  options: string[]
+  yourAnswer?: string | null
+  correctAnswer: string
+  correct: boolean
+  explanation: string
+  example?: string | null
+}
+
+export interface WordFormSessionResult {
+  sessionId: number
+  mode: WordFormMode
+  modeLabel: string
+  category?: WordFormCategoryCode | null
+  categoryLabel?: string | null
+  level?: number | null
+  levelLabel: string
+  totalQuestions: number
+  answeredCount: number
+  correctCount: number
+  percent: number
+  durationSeconds: number
+  byCategory: WordFormCategoryResult[]
+  results: WordFormResultItem[]
 }
