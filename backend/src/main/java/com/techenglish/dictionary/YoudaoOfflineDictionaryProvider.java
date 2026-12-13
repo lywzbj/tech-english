@@ -174,6 +174,35 @@ public class YoudaoOfflineDictionaryProvider implements DictionaryProvider, Auto
     }
 
     @Override
+    public List<DictionaryDtos.WordBrief> listByPos(String pos, int limit) {
+        requireAvailable();
+        String wanted = pos == null ? "" : pos.strip().toLowerCase(Locale.ROOT);
+        if (wanted.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+        try {
+            // pos 列存的是逗号分隔集合（"adj,n"）：精确匹配或位于集合中。
+            return jdbc.query("""
+                            SELECT id, word, pos, definition, sense_count
+                            FROM words
+                            WHERE pos = ? OR pos LIKE ? || ',%' OR pos LIKE '%,' || ?
+                               OR pos LIKE '%,' || ? || ',%'
+                            ORDER BY sense_count DESC, id
+                            LIMIT ?
+                            """,
+                    (rs, rowNum) -> new DictionaryDtos.WordBrief(
+                            rs.getLong("id"),
+                            rs.getString("word"),
+                            rs.getString("pos"),
+                            rs.getString("definition"),
+                            rs.getInt("sense_count")),
+                    wanted, wanted, wanted, wanted, limit);
+        } catch (DataAccessException ex) {
+            throw queryFailed(ex);
+        }
+    }
+
+    @Override
     public void close() {
         if (dataSource != null) {
             dataSource.close();

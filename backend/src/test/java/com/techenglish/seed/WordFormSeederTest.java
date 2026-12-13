@@ -1,6 +1,6 @@
 package com.techenglish.seed;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.techenglish.wordform.WordFormBankBuilder;
 import com.techenglish.wordform.WordFormCategory;
 import com.techenglish.wordform.WordFormItem;
 import com.techenglish.wordform.WordFormItemRepository;
@@ -14,18 +14,33 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/**
+ * Seeder contract on top of a mocked bank builder: the derived bank is inserted
+ * in full on an empty table, an existing row is updated by item_key instead of
+ * duplicated, and rows that disappear from the bank are left alone so learner
+ * progress survives bank regeneration.
+ */
 class WordFormSeederTest {
 
     private final WordFormItemRepository itemRepository = mock(WordFormItemRepository.class);
-    private final ObjectMapper objectMapper = new ObjectMapper();
-    private final WordFormSeeder seeder = new WordFormSeeder(itemRepository, objectMapper);
-    private final List<WordFormSeedData.Prepared> seeds = WordFormSeedData.load(objectMapper);
+    private final WordFormBankBuilder bankBuilder = mock(WordFormBankBuilder.class);
+    private final WordFormSeeder seeder = new WordFormSeeder(itemRepository, bankBuilder);
+
+    private final List<WordFormBankBuilder.Prepared> seeds = List.of(
+            prepared("NOUN_PLURAL:-:city", WordFormCategory.NOUN_PLURAL, 3, "city", "cities",
+                    "辅音字母 + y 结尾，变 y 为 i 再加 -es。", "写出 city 的复数形式"),
+            prepared("VERB_PAST:-:learn", WordFormCategory.VERB_PAST, 1, "learn", "learned",
+                    "一般情况下直接加 -ed。", "写出动词 learn 的过去式"),
+            prepared("ADJ_ADVERB:ADJ_TO_ADV:happy", WordFormCategory.ADJ_ADVERB, 2, "happy",
+                    "happily", "辅音字母 + y 结尾，变 y 为 i 再加 -ly。", "写出形容词 happy 的副词形式"));
 
     @Test
     void insertsTheWholeBankWhenTheTableIsEmpty() {
+        when(bankBuilder.build()).thenReturn(seeds);
         when(itemRepository.findByDeletedOrderByIdAsc(0)).thenReturn(List.of());
         stubSaveAll();
 
@@ -37,13 +52,14 @@ class WordFormSeederTest {
         assertThat(saved).allSatisfy(item -> {
             assertThat(item.getPrompt()).isNotBlank();
             assertThat(item.getAnswer()).isNotBlank();
-            assertThat(item.getAcceptedJson()).contains(item.getAnswer());
+            assertThat(item.getAcceptedJson()).isEqualTo("[\"" + item.getAnswer() + "\"]");
         });
     }
 
     @Test
     void updatesAnExistingRowByItemKeyInsteadOfDuplicatingIt() {
-        WordFormSeedData.Prepared first = seeds.get(0);
+        when(bankBuilder.build()).thenReturn(seeds);
+        WordFormBankBuilder.Prepared first = seeds.get(0);
         WordFormItem existing = new WordFormItem();
         existing.setId(99L);
         existing.setItemKey(first.itemKey());
@@ -70,7 +86,8 @@ class WordFormSeederTest {
     }
 
     @Test
-    void leavesRowsThatAreNoLongerInTheSeedAlone() {
+    void leavesRowsThatAreNoLongerInTheBankAlone() {
+        when(bankBuilder.build()).thenReturn(seeds);
         WordFormItem legacy = new WordFormItem();
         legacy.setId(123L);
         legacy.setItemKey("LEGACY:unknown");
@@ -88,6 +105,22 @@ class WordFormSeederTest {
         List<WordFormItem> saved = captureSaved();
         assertThat(saved).noneMatch(item -> "LEGACY:unknown".equals(item.getItemKey()));
         assertThat(legacy.getPrompt()).isEqualTo("legacy prompt");
+    }
+
+    @Test
+    void skipsSyncWhenTheDictionaryYieldsNothing() {
+        when(bankBuilder.build()).thenReturn(List.of());
+
+        seeder.run(new DefaultApplicationArguments(new String[0]));
+
+        verify(itemRepository, never()).saveAll(any());
+    }
+
+    private static WordFormBankBuilder.Prepared prepared(String itemKey, WordFormCategory category,
+                                                         int level, String lemma, String answer,
+                                                         String explanation, String prompt) {
+        return new WordFormBankBuilder.Prepared(category, level, lemma, null, List.of(),
+                answer, List.of(answer), explanation, null, prompt, itemKey);
     }
 
     private void stubSaveAll() {

@@ -31,4 +31,13 @@ public interface DictionaryProvider {
 
     /** 按词头精确查询（大小写不敏感）；同一词头有多个条目时返回释义最多的一个。 */
     Optional<DictionaryDtos.Entry> findByWord(String word);
+
+    /**
+     * 按词性批量取词（词级 pos 集合含该词性的词条），常用词优先，供词形训练
+     * 派生题库。词库不可用时返回空列表，调用方自行降级。
+     *
+     * @param pos   词性代码（n / adj / adv / vt / vi / v …）
+     * @param limit 最多返回条数
+     */
+    List<DictionaryDtos.WordBrief> listByPos(String pos, int limit);
 }

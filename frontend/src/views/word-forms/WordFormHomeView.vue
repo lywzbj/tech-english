@@ -141,7 +141,7 @@ onMounted(load)
       <p class="eyebrow">WORD FORMS</p>
       <h1 class="page-title">词形变化训练</h1>
       <p class="page-sub">
-        名词复数、动词变形、比较级与词性转换。内置题库，逐题即时判分，错题自动收集。
+        名词复数、动词变形、比较级与词性转换。题库由本地离线词库派生，逐题即时判分，错题自动收集。
       </p>
     </header>
 
@@ -246,7 +246,7 @@ onMounted(load)
         >
           <span class="mode-kicker">MIXED</span>
           <strong>综合训练</strong>
-          <span class="mode-desc">从 9 类中均匀抽题，检验看到单词时的第一反应。</span>
+          <span class="mode-desc">跨分类均匀抽题，检验看到单词时的第一反应。</span>
           <span class="mode-action">
             {{ starting === 'MIXED' ? '正在抽题…' : `开始 ${count} 题` }}
             <el-icon><ArrowRight /></el-icon>

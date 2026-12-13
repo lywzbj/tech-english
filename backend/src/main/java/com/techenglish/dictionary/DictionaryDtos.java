@@ -47,6 +47,16 @@ public final class DictionaryDtos {
     ) {
     }
 
+    /** 按词性批量取词的精简词条，供词形训练派生题库。 */
+    public record WordBrief(
+            long id,
+            String word,
+            String pos,
+            String definition,
+            int senseCount
+    ) {
+    }
+
     /** 单词标签；wordCount 是该标签下已关联的单词数（单词详情页内场景为 0）。 */
     public record TagDto(long id, String name, long wordCount) {
     }

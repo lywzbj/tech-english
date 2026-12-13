@@ -1,7 +1,6 @@
 package com.techenglish.seed;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.techenglish.wordform.WordFormBankBuilder;
 import com.techenglish.wordform.WordFormItem;
 import com.techenglish.wordform.WordFormItemRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,10 +20,12 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Syncs the built-in word-form bank on startup. The bank is code-owned content
- * (there is no editor), so the seeder is idempotent by {@code item_key}: missing
- * items are inserted and existing text is updated, while rows that disappear
- * from the JSON are left alone so learner progress is never destroyed.
+ * Syncs the word-form bank on startup. Items are derived from the offline
+ * dictionary by {@link WordFormBankBuilder} (pure dictionary source: no
+ * hand-written JSON seed, no AI). The seeder stays idempotent by
+ * {@code item_key}: missing items are inserted and existing text is updated,
+ * while rows that disappear from the derived bank are left alone so learner
+ * progress is never destroyed.
  */
 @Component
 @Order(12)
@@ -34,12 +35,17 @@ public class WordFormSeeder implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(WordFormSeeder.class);
 
     private final WordFormItemRepository itemRepository;
-    private final ObjectMapper objectMapper;
+    private final WordFormBankBuilder bankBuilder;
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        List<WordFormSeedData.Prepared> seeds = WordFormSeedData.load(objectMapper);
+        List<WordFormBankBuilder.Prepared> seeds = bankBuilder.build();
+        if (seeds.isEmpty()) {
+            log.warn("离线词库不可用或没有可派生的词形题目，跳过词形题库同步。"
+                    + "可运行 python3 -I scripts/build-youdao-db.py 生成词库。");
+            return;
+        }
         Map<String, WordFormItem> existing = itemRepository.findByDeletedOrderByIdAsc(0).stream()
                 .collect(Collectors.toMap(WordFormItem::getItemKey, Function.identity(),
                         (first, duplicate) -> first));
@@ -48,7 +54,7 @@ public class WordFormSeeder implements ApplicationRunner {
         int added = 0;
         int updated = 0;
         int sortOrder = 0;
-        for (WordFormSeedData.Prepared seed : seeds) {
+        for (WordFormBankBuilder.Prepared seed : seeds) {
             sortOrder += 10;
             WordFormItem item = existing.get(seed.itemKey());
             if (item == null) {
@@ -70,7 +76,7 @@ public class WordFormSeeder implements ApplicationRunner {
                 seeds.size(), added, updated, seeds.size() - added - updated);
     }
 
-    private boolean sameContent(WordFormItem item, WordFormSeedData.Prepared seed, int sortOrder) {
+    private boolean sameContent(WordFormItem item, WordFormBankBuilder.Prepared seed, int sortOrder) {
         return item.getCategory() == seed.category()
                 && item.getLevel() == seed.level()
                 && Objects.equals(item.getLemma(), seed.lemma())
@@ -84,7 +90,7 @@ public class WordFormSeeder implements ApplicationRunner {
                 && item.getSortOrder() == sortOrder;
     }
 
-    private void apply(WordFormItem item, WordFormSeedData.Prepared seed, int sortOrder) {
+    private void apply(WordFormItem item, WordFormBankBuilder.Prepared seed, int sortOrder) {
         item.setCategory(seed.category());
         item.setLevel(seed.level());
         item.setLemma(seed.lemma());
@@ -99,10 +105,14 @@ public class WordFormSeeder implements ApplicationRunner {
     }
 
     private String writeJson(List<String> values) {
-        try {
-            return objectMapper.writeValueAsString(values);
-        } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("Cannot serialise word-form seed list", ex);
+        StringBuilder json = new StringBuilder("[");
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append('"').append(values.get(i).replace("\\", "\\\\")
+                    .replace("\"", "\\\"")).append('"');
         }
+        return json.append(']').toString();
     }
 }
