@@ -10,10 +10,12 @@ import lombok.Setter;
 import org.hibernate.annotations.SQLDelete;
 
 /**
- * One note the learner saved while reading: a phrase, a collocation, a whole
- * sentence or a grammar point. Notes are scoped per (user, article); the
- * selected text keeps its article context so it can be reviewed later, and the
- * AI explanation is stored as a JSON document (see {@link ReadingNoteService}
+ * One note the learner saved while reading. New notes are sentence analyses
+ * generated in one AI call (phrases / collocations / grammar points / common
+ * mistakes); the older PHRASE / COLLOCATION / GRAMMAR types are kept for rows
+ * saved before that flow. Notes are scoped per (user, article); the selected
+ * text keeps its article context so it can be reviewed later, and the AI
+ * explanation is stored as a JSON document (see {@link ReadingNoteService}
  * for the schema and the server-injected source block).
  *
  * <p>Deleting a note soft-deletes the row. The unique key covers the text hash,

@@ -591,6 +591,13 @@ export interface NoteGrammar {
   cefrLevel?: string
   explanation?: string
 }
+/** 易错点：错误写法 → 正确写法 → 中文解释。 */
+export interface NoteMistake {
+  wrong?: string
+  right: string
+  explanation?: string
+}
+
 
 /** 后端持久化的 ai_json：source 块由服务端注入，其余分区按笔记类型出现。 */
 export interface NoteAiPayload {
@@ -600,6 +607,7 @@ export interface NoteAiPayload {
   structure?: string
   grammarPoints?: NotePart[]
   collocations?: NotePart[]
+  commonMistakes?: NoteMistake[]
   phrases?: NotePart[]
   grammar?: NoteGrammar
 }

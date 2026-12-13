@@ -18,7 +18,11 @@ public final class NoteDtos {
     public record NoteGrammar(String point, String summary, String cefrLevel, String explanation) {
     }
 
-    /** Mirror of prompts/note-explain/v1-system.md's JSON shape. */
+    /** A trap Chinese learners commonly fall into around the selected sentence. */
+    public record NoteMistake(String wrong, String right, String explanation) {
+    }
+
+    /** Mirror of prompts/note-explain/v2-system.md's JSON shape. */
     public record NoteExplainPayload(
             String translation,
             String meaning,
@@ -26,6 +30,7 @@ public final class NoteDtos {
             List<NotePart> grammarPoints,
             List<NotePart> collocations,
             List<NotePart> phrases,
+            List<NoteMistake> commonMistakes,
             NoteGrammar grammar
     ) {
     }

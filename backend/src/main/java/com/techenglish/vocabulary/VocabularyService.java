@@ -29,7 +29,6 @@ public class VocabularyService {
 
     @Transactional
     public VocabularyDtos.DueResponse due(Long userId, int limit) {
-        ensureDeck(userId);
         int safeLimit = Math.max(1, Math.min(limit, 50));
         Instant now = Instant.now();
         long dueCount = userVocabRepository.countByUserIdAndNextReviewAtLessThanEqual(userId, now);
@@ -48,7 +47,6 @@ public class VocabularyService {
 
     @Transactional
     public VocabularyDtos.VocabularyListResponse list(Long userId) {
-        ensureDeck(userId);
         List<UserVocab> items = userVocabRepository.findByUserIdOrderByNextReviewAtAsc(userId);
         Map<Long, VocabEntry> entries = entryRepository.findAllById(
                         items.stream().map(UserVocab::getVocabId).toList())
@@ -173,27 +171,6 @@ public class VocabularyService {
                 entry.getDefinitionEn(), entry.getDefinitionZh(), entry.getExampleEn(),
                 entry.getExampleZh(), entry.getCategory(), entry.getDomain(), inDeck
         );
-    }
-
-    @Transactional
-    public void ensureDeck(Long userId) {
-        if (userVocabRepository.countByUserId(userId) > 0) {
-            return;
-        }
-        List<VocabEntry> entries = entryRepository.findAllByOrderByIdAsc().stream().limit(30).toList();
-        if (entries.isEmpty()) {
-            return;
-        }
-        List<UserVocab> deck = new ArrayList<>();
-        for (VocabEntry entry : entries) {
-            UserVocab item = new UserVocab();
-            item.setUserId(userId);
-            item.setVocabId(entry.getId());
-            item.setStatus(VocabStatus.NEW);
-            item.setNextReviewAt(Instant.now());
-            deck.add(item);
-        }
-        userVocabRepository.saveAll(deck);
     }
 
     /**

@@ -58,11 +58,12 @@ class ReadingNoteServiceTest {
     }
 
     private NoteDtos.NoteExplainResponse aiResponse() {
-        return new NoteDtos.NoteExplainResponse("mock", "mock-model", "note-explain-v1",
+        return new NoteDtos.NoteExplainResponse("mock", "mock-model", "note-explain-v2",
                 new NoteDtos.NoteExplainPayload("翻译", "释义", "主句 + 定语从句",
                         List.of(new NoteDtos.NotePart("定语从句", "解释", "example", "B1")),
                         List.of(new NoteDtos.NotePart("take advantage of", "利用", "example", "B1")),
                         List.of(),
+                        List.of(new NoteDtos.NoteMistake("wrong sentence", "right sentence", "逗号连接两个句子")),
                         new NoteDtos.NoteGrammar("定语从句", "summary", "B1", "explain")));
     }
 
@@ -101,7 +102,7 @@ class ReadingNoteServiceTest {
         assertThat(note.getNoteType()).isEqualTo("SENTENCE");
         assertThat(note.getTextHash()).hasSize(64);
         assertThat(note.getProvider()).isEqualTo("mock");
-        assertThat(note.getPromptVersion()).isEqualTo("note-explain-v1");
+        assertThat(note.getPromptVersion()).isEqualTo("note-explain-v2");
 
         JsonNode aiJson = objectMapper.readTree(note.getAiJson());
         assertThat(aiJson.path("source").path("articleId").asLong()).isEqualTo(ARTICLE_ID);
@@ -111,6 +112,8 @@ class ReadingNoteServiceTest {
         assertThat(aiJson.path("grammarPoints")).hasSize(1);
         assertThat(aiJson.path("collocations").get(0).path("name").asText())
                 .isEqualTo("take advantage of");
+        assertThat(aiJson.path("commonMistakes").get(0).path("right").asText())
+                .isEqualTo("right sentence");
 
         verify(learningEventService).record(eq(USER_ID), eq("READING_NOTE_CREATED"),
                 eq("READING_NOTE"), eq(5L), anyMap());

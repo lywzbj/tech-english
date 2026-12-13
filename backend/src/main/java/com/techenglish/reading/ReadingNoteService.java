@@ -24,11 +24,12 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Reading notes: phrases, collocations, whole sentences and grammar points the
- * learner saved while reading. The AI explanation runs in the orchestration
- * method (no surrounding transaction, per the architecture rule), then the
- * sanitised JSON is persisted with the note in one write. AI failure degrades
- * to "saved without explanation" instead of blocking the note.
+ * Reading notes: the learner selects a sentence while reading, and one AI call
+ * extracts the phrases, collocations, grammar points and common mistakes it
+ * contains. The AI explanation runs in the orchestration method (no surrounding
+ * transaction, per the architecture rule), then the sanitised JSON is persisted
+ * with the note in one write. AI failure degrades to "saved without explanation"
+ * instead of blocking the note.
  */
 @Service
 @RequiredArgsConstructor
@@ -192,6 +193,7 @@ public class ReadingNoteService {
         putParts(out, "grammarPoints", payload.grammarPoints());
         putParts(out, "collocations", payload.collocations());
         putParts(out, "phrases", payload.phrases());
+        putMistakes(out, "commonMistakes", payload.commonMistakes());
         if (payload.grammar() != null && (hasText(payload.grammar().point())
                 || hasText(payload.grammar().summary()) || hasText(payload.grammar().explanation()))) {
             Map<String, Object> grammar = new LinkedHashMap<>();
@@ -241,13 +243,38 @@ public class ReadingNoteService {
         }
     }
 
+    /** Common mistakes: keep only entries with a corrected form, so the panel never shows an empty pair. */
+    private static void putMistakes(Map<String, Object> target, String key,
+                                    List<NoteDtos.NoteMistake> mistakes) {
+        if (mistakes == null || mistakes.isEmpty()) {
+            return;
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (NoteDtos.NoteMistake mistake : mistakes) {
+            if (mistake == null || !hasText(mistake.right())) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            putClean(item, "wrong", mistake.wrong(), 500);
+            putClean(item, "right", mistake.right(), 500);
+            putClean(item, "explanation", mistake.explanation(), MAX_TEXT);
+            items.add(item);
+            if (items.size() >= MAX_ITEMS) {
+                break;
+            }
+        }
+        if (!items.isEmpty()) {
+            target.put(key, items);
+        }
+    }
+
     private static boolean hasContent(NoteDtos.NoteExplainPayload payload) {
         if (payload == null) {
             return false;
         }
         return hasText(payload.translation()) || hasText(payload.meaning()) || hasText(payload.structure())
                 || hasParts(payload.grammarPoints()) || hasParts(payload.collocations())
-                || hasParts(payload.phrases())
+                || hasParts(payload.phrases()) || hasMistakes(payload.commonMistakes())
                 || (payload.grammar() != null && (hasText(payload.grammar().point())
                         || hasText(payload.grammar().summary())
                         || hasText(payload.grammar().explanation())));
@@ -255,6 +282,11 @@ public class ReadingNoteService {
 
     private static boolean hasParts(List<NoteDtos.NotePart> parts) {
         return parts != null && parts.stream().anyMatch(part -> part != null && hasText(part.name()));
+    }
+
+    private static boolean hasMistakes(List<NoteDtos.NoteMistake> mistakes) {
+        return mistakes != null && mistakes.stream()
+                .anyMatch(mistake -> mistake != null && hasText(mistake.right()));
     }
 
     private static boolean hasText(String value) {

@@ -25,8 +25,9 @@ public final class ReadingNoteDtos {
 
     /**
      * {@code aiJson} is the stored JSON document (source block + translation /
-     * meaning / structure / grammarPoints / collocations / phrases / grammar).
-     * Null means the AI explanation has not been generated yet.
+     * meaning / structure / grammarPoints / collocations / phrases /
+     * commonMistakes / grammar). Null means the AI explanation has not been
+     * generated yet.
      */
     public record NoteDto(
             Long id,

@@ -21,7 +21,6 @@ import {
 } from '@element-plus/icons-vue'
 import ContentDrawer from '@/components/common/ContentDrawer.vue'
 import GrammarFromNoteDialog from '@/components/reading/GrammarFromNoteDialog.vue'
-import NoteSaveDialog from '@/components/reading/NoteSaveDialog.vue'
 import ReadingAssistantPanel from '@/components/reading/ReadingAssistantPanel.vue'
 import ReadingComprehensionPanel from '@/components/reading/ReadingComprehensionPanel.vue'
 import ReadingNotesPanel from '@/components/reading/ReadingNotesPanel.vue'
@@ -39,7 +38,6 @@ import type {
   ReadingArticleDetail,
   ReadingCompleteResponse,
   ReadingNote,
-  ReadingNoteType,
   TopicCreateRequest,
   VocabLookup,
   VocabularyBatchItem,
@@ -140,11 +138,10 @@ function toggleNotes() {
   activeDrawer.value = activeDrawer.value === 'notes' ? 'none' : 'notes'
 }
 
-// --- 阅读笔记：短语 / 固定搭配 / 句子 / 语法点 --------------------------------
+// --- 阅读笔记：选中句子，AI 直接生成短语 / 固定搭配 / 语法点 / 易错点 ----------
 const notes = ref<ReadingNote[]>([])
 const notesLoading = ref(false)
 const focusNoteId = ref<number | null>(null)
-const noteDialogOpen = ref(false)
 const noteSaving = ref(false)
 const regeneratingNoteId = ref<number | null>(null)
 const noteHeading = ref<{ id: string; text: string } | null>(null)
@@ -152,13 +149,6 @@ const grammarDialogOpen = ref(false)
 const grammarSaving = ref(false)
 const grammarPrefill = ref<{ title: string; summary: string; cefrLevel: string } | null>(null)
 const pendingGrammarNote = ref<ReadingNote | null>(null)
-
-/** 多词或带句末标点视为句子，其余默认为短语；用户可在弹窗里改。 */
-const defaultNoteType = computed<ReadingNoteType>(() => {
-  const text = selectedText.value.trim()
-  const words = text.split(/\s+/).filter(Boolean).length
-  return words >= 6 || /[.!?]$/.test(text) ? 'SENTENCE' : 'PHRASE'
-})
 
 function onPanelDrawerToggle(open: boolean) {
   if (!open) activeDrawer.value = 'none'
@@ -255,7 +245,6 @@ async function load(id: string) {
   judgingWord.value = ''
   notes.value = []
   focusNoteId.value = null
-  noteDialogOpen.value = false
   grammarDialogOpen.value = false
   pendingGrammarNote.value = null
   Object.keys(answers).forEach((key) => delete answers[Number(key)])
@@ -437,7 +426,7 @@ async function addSelectedWord() {
       // Not in the seed dictionary.
     }
     if (lookup?.inDeck) {
-      ElMessage.info('这个词已经在词汇本里了')
+      ElMessage.info('这个词已经在生词本里了')
       return
     }
     const details = lookup
@@ -451,7 +440,7 @@ async function addSelectedWord() {
     if (wordResult.value) wordResult.value.inDeck = true
     // 即时入库也算处理过，从读后账本里清掉，避免结算页重复。
     removeWords([word, lookup?.lemma ?? ''])
-    ElMessage.success('已加入词汇本')
+    ElMessage.success('已加入生词本')
   } catch (err) {
     ElMessage.error(errorMessage(err, '加入失败'))
   } finally {
@@ -592,7 +581,7 @@ watch(ledger, () => nextTick(refreshTextMarks), { deep: true })
 watch(articleHtml, () => nextTick(refreshTextMarks))
 watch(notes, () => nextTick(refreshTextMarks), { deep: true })
 
-/* ---------- 阅读笔记：保存 / 复习 / 加入词汇本 / 加入语法闯关 ---------- */
+/* ---------- 阅读笔记：保存 / 复习 / 加入生词本 / 加入语法闯关 ---------- */
 
 function currentArticleId(): number {
   return Number(route.params.id)
@@ -609,36 +598,30 @@ async function loadNotes(id: number) {
   }
 }
 
-function openNoteDialog() {
-  if (!selectedText.value.trim()) return
-  noteDialogOpen.value = true
-}
-
-async function saveNote(payload: { noteType: ReadingNoteType; memo: string }) {
+async function createSentenceNote() {
   const id = currentArticleId()
-  if (!Number.isFinite(id) || noteSaving.value) return
+  const text = selectedText.value.trim()
+  if (!Number.isFinite(id) || !text || noteSaving.value) return
   noteSaving.value = true
   try {
     const response = await readingApi.createNote(id, {
-      noteType: payload.noteType,
-      selectedText: selectedText.value.trim(),
+      noteType: 'SENTENCE',
+      selectedText: text,
       contextText: selectedContext.value || undefined,
       headingId: noteHeading.value?.id,
       headingText: noteHeading.value?.text,
-      memo: payload.memo || undefined,
     })
-    noteDialogOpen.value = false
     await loadNotes(id)
     focusNoteId.value = response.note.id
     activeDrawer.value = 'notes'
     if (response.aiGenerated) {
-      ElMessage.success('笔记已保存，AI 解释已生成')
+      ElMessage.success('笔记已保存：短语、固定搭配、语法点和易错点已生成')
     } else {
-      ElMessage.warning(response.aiError || '笔记已保存，AI 解释稍后可在笔记面板重新生成')
+      ElMessage.warning(response.aiError || '笔记已保存，AI 解析稍后可在笔记面板重新生成')
     }
     hideToolbar()
   } catch (err) {
-    ElMessage.error(errorMessage(err, '保存笔记失败'))
+    ElMessage.error(errorMessage(err, '生成笔记失败'))
   } finally {
     noteSaving.value = false
   }
@@ -677,7 +660,7 @@ async function addNoteToVocabulary(note: ReadingNote) {
   const text = (note.selectedText || '').trim()
   if (!text) return
   if (text.length > 120) {
-    ElMessage.error('这段内容太长，词汇本只收短语（≤120 字符）')
+    ElMessage.error('这段内容太长，生词本只收短语（≤120 字符）')
     return
   }
   try {
@@ -693,12 +676,12 @@ async function addNoteToVocabulary(note: ReadingNote) {
       },
     ])
     if (response.added > 0) {
-      ElMessage.success('已加入词汇本')
+      ElMessage.success('已加入生词本')
     } else {
-      ElMessage.info('这个词已经在词汇本里了')
+      ElMessage.info('这个词已经在生词本里了')
     }
   } catch (err) {
-    ElMessage.error(errorMessage(err, '加入词汇本失败'))
+    ElMessage.error(errorMessage(err, '加入生词本失败'))
   }
 }
 
@@ -1125,15 +1108,7 @@ onUnmounted(() => {
         </ContentDrawer>
       </div>
 
-      <!-- 阅读笔记：保存弹窗 + 语法闯关预填弹窗。 -->
-      <NoteSaveDialog
-        v-model="noteDialogOpen"
-        :text="selectedText"
-        :context="selectedContext"
-        :default-type="defaultNoteType"
-        :saving="noteSaving"
-        @save="saveNote"
-      />
+      <!-- 阅读笔记：选中句子后直接生成并保存；语法闯关预填弹窗独立。 -->
       <GrammarFromNoteDialog
         v-model="grammarDialogOpen"
         :prefill="grammarPrefill"
@@ -1188,8 +1163,15 @@ onUnmounted(() => {
         >
           <el-icon><Aim /></el-icon> 猜
         </button>
-        <button v-if="!isWordSelection" type="button" title="保存为阅读笔记，自动生成结构化解释" @click="openNoteDialog()">
-          <el-icon><Notebook /></el-icon> 记笔记
+        <button
+          v-if="!isWordSelection"
+          type="button"
+          title="直接生成这句里的短语、固定搭配、语法点和易错点，并保存为笔记"
+          :disabled="noteSaving"
+          @click="createSentenceNote()"
+        >
+          <el-icon><Notebook /></el-icon>
+          {{ noteSaving ? '生成中…' : '记笔记' }}
         </button>
         <button type="button" @click="explainSelected()">
           <el-icon><ChatDotRound /></el-icon> AI 解释
@@ -1603,6 +1585,11 @@ onUnmounted(() => {
 
 .selection-toolbar button:hover {
   background: rgb(255 255 255 / 10%);
+}
+
+.selection-toolbar button:disabled {
+  cursor: progress;
+  opacity: 0.65;
 }
 
 .selection-toolbar button.close {

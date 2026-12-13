@@ -68,7 +68,7 @@ class PromptRegistryTest {
                     .as("version label of " + purpose)
                     .isEqualTo(purpose + "-v"
                             + (purpose.equals("concept-exercise-gen") ? "3"
-                            : java.util.List.of("explain", "question-gen", "exercise-gen")
+                            : java.util.List.of("explain", "question-gen", "exercise-gen", "note-explain")
                                     .contains(purpose) ? "2" : "1"));
             assertThat(registry.render(purpose, allVars))
                     .as("rendered user prompt of " + purpose)

@@ -41,7 +41,7 @@ const emit = defineEmits<{
       <div class="word-actions">
         <span class="pill green">{{ wordResult.domain }}</span>
         <el-button size="small" type="primary" plain :disabled="wordResult.inDeck" @click="emit('add-word')">
-          {{ wordResult.inDeck ? '已在词汇本' : '加入生词本' }}
+          {{ wordResult.inDeck ? '已在生词本' : '加入生词本' }}
         </el-button>
       </div>
     </div>

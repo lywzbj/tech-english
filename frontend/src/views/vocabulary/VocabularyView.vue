@@ -81,7 +81,7 @@ async function load() {
     words.value = response.words
     dueCount.value = response.dueCount
   } catch (err) {
-    error.value = errorMessage(err, '加载词汇失败')
+    error.value = errorMessage(err, '加载生词本失败')
   } finally {
     loading.value = false
   }
@@ -96,7 +96,7 @@ async function lookup() {
   try {
     lookupResult.value = await vocabularyApi.lookup(word)
     if (lookupResult.value.inDeck) {
-      lookupError.value = '这个词已经在你的词汇本里了'
+      lookupError.value = '这个词已经在你的生词本里了'
     }
   } catch (err) {
     lookupError.value = errorMessage(err, '词库里暂时没有这个词')
@@ -110,7 +110,7 @@ async function add() {
   adding.value = true
   try {
     await vocabularyApi.add({ lemma: lookupResult.value.lemma })
-    ElMessage.success('已加入词汇本')
+    ElMessage.success('已加入生词本')
     dialogOpen.value = false
     lookupWord.value = ''
     lookupResult.value = null
@@ -142,10 +142,10 @@ onMounted(() => {
   <div class="page vocabulary-page">
     <header class="page-header">
       <div>
-        <p class="eyebrow">YOUR WORD BANK</p>
-        <h1 class="page-title">词汇不是列表，是可调用的记忆</h1>
+        <p class="eyebrow">YOUR NEW WORDS</p>
+        <h1 class="page-title">生词本，只收你亲手标记的词</h1>
         <p class="page-subtitle">
-          从技术文档和阅读中收词。每个词都有上下文、释义和下一次复习时间。
+          阅读或做题时选中不认识的单词加入。这里会记下语境、释义和下一次复习时间。
         </p>
       </div>
       <div class="header-actions">
@@ -172,7 +172,7 @@ onMounted(() => {
         <div class="word-stat">
           <span>总词数</span>
           <strong>{{ counts.all }}</strong>
-          <small>当前词汇本</small>
+          <small>当前生词本</small>
         </div>
         <div class="word-stat accent">
           <span>今天到期</span>
@@ -210,10 +210,22 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="filtered.length === 0" class="empty">
+      <div v-if="words.length === 0" class="empty">
+        <span class="empty-icon">Aa</span>
+        <strong>生词本还是空的</strong>
+        <p class="small">
+          去阅读或做题，选中不认识的单词并点「加入生词本」，它们就会出现在这里。
+        </p>
+        <div class="empty-actions">
+          <el-button type="primary" plain @click="router.push('/reading')">去阅读</el-button>
+          <el-button plain @click="router.push('/exams')">去做题</el-button>
+        </div>
+      </div>
+
+      <div v-else-if="filtered.length === 0" class="empty">
         <span class="empty-icon">Aa</span>
         <strong>没有匹配的单词</strong>
-        <p class="small">试试别的关键词，或者从阅读中收集新词。</p>
+        <p class="small">试试别的关键词，或者从阅读、做题中收集新词。</p>
         <el-button type="primary" plain @click="router.push('/reading')">去阅读</el-button>
       </div>
 
@@ -251,7 +263,7 @@ onMounted(() => {
             <el-button :loading="lookupLoading" @click="lookup">查询</el-button>
           </template>
         </el-input>
-        <p class="lookup-hint">目前从内置技术词库中查询。阅读器里选中单词也可以直接加入。</p>
+        <p class="lookup-hint">从内置技术词库中查询。阅读或做题时选中单词，也能直接加入生词本。</p>
       </div>
 
       <div v-if="lookupError" class="lookup-error">{{ lookupError }}</div>
@@ -272,7 +284,7 @@ onMounted(() => {
       <template #footer>
         <el-button @click="dialogOpen = false">取消</el-button>
         <el-button type="primary" :disabled="!lookupResult || lookupResult.inDeck" :loading="adding" @click="add">
-          加入词汇本
+          加入生词本
         </el-button>
       </template>
     </el-dialog>
@@ -280,6 +292,13 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
 .header-actions {
   display: flex;
   flex-wrap: wrap;

@@ -35,7 +35,7 @@ const allPrimary = [
   { name: 'exams', label: '试卷', icon: Tickets, to: '/exams' },
   { name: 'reading', label: '阅读实验室', icon: Reading, to: '/reading' },
   { name: 'reading-tags', label: '标签管理', icon: PriceTag, to: '/reading/tags' },
-  { name: 'vocabulary', label: '我的词汇', icon: Notebook, to: '/vocabulary' },
+  { name: 'vocabulary', label: '生词本', icon: Notebook, to: '/vocabulary' },
   { name: 'search', label: '知识搜索', icon: Search, to: '/search' },
 ]
 

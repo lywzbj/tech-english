@@ -195,6 +195,14 @@ public class MockChatModel implements ChatModel {
                         "example", "The planner falls back to a full scan when the index is missing.",
                         "cefrLevel", "B1")
         ));
+        result.put("commonMistakes", List.of(
+                Map.of("wrong", "The cache that was invalidated it doubled the read latency.",
+                        "right", "The cache that was invalidated doubled the read latency.",
+                        "explanation", "演示条目：定语从句已经用 that 充当主语，主句谓语前不能再补一个 it。"),
+                Map.of("wrong", "The latency was doubled by the cache invalidated.",
+                        "right", "The latency doubled after the cache was invalidated.",
+                        "explanation", "演示条目：中文习惯「被…」直译成被动，但 double 在这里不及物更自然。")
+        ));
         result.put("grammar", Map.of(
                 "point", "定语从句",
                 "summary", "演示模式：用从句修饰名词，让一句话承载更多信息。",

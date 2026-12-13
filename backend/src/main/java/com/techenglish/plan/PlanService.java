@@ -9,7 +9,6 @@ import com.techenglish.reading.ReadingArticle;
 import com.techenglish.reading.ReadingArticleRepository;
 import com.techenglish.reading.ReadingSessionRepository;
 import com.techenglish.vocabulary.UserVocabRepository;
-import com.techenglish.vocabulary.VocabularyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,7 +35,6 @@ public class PlanService {
     private final StudyTaskRepository taskRepository;
     private final LearnerProfileRepository profileRepository;
     private final GrammarService grammarService;
-    private final VocabularyService vocabularyService;
     private final UserVocabRepository userVocabRepository;
     private final ReadingArticleRepository articleRepository;
     private final ReadingSessionRepository readingSessionRepository;
@@ -93,7 +91,6 @@ public class PlanService {
         if (profile == null || !profile.isOnboardingCompleted()) {
             return List.of();
         }
-        vocabularyService.ensureDeck(userId);
         long due = userVocabRepository.countByUserIdAndNextReviewAtLessThanEqual(userId, Instant.now());
         int dailyMinutes = Math.max(30, profile.getDailyMinutes());
         int reviewMinutes = Math.min(15, Math.max(8, dailyMinutes / 5));

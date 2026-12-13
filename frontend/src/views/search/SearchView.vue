@@ -176,7 +176,7 @@ onMounted(() => {
         </div>
         <h2>{{ result.title }}</h2>
         <p>{{ result.snippet }}</p>
-        <span class="result-link">{{ isArticle(result) ? '打开文章 →' : '在词汇本中查看 →' }}</span>
+        <span class="result-link">{{ isArticle(result) ? '打开文章 →' : '在生词本中查看 →' }}</span>
       </article>
     </section>
 

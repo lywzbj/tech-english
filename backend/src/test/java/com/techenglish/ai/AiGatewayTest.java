@@ -51,11 +51,12 @@ class AiGatewayTest {
                 "context", "Scaling Redis"));
 
         assertThat(response.provider()).isEqualTo("mock");
-        assertThat(response.promptVersion()).isEqualTo("note-explain-v1");
+        assertThat(response.promptVersion()).isEqualTo("note-explain-v2");
         assertThat(response.payload()).isNotNull();
         assertThat(response.payload().structure()).isNotBlank();
         assertThat(response.payload().grammarPoints()).isNotEmpty();
         assertThat(response.payload().collocations()).isNotEmpty();
+        assertThat(response.payload().commonMistakes()).isNotEmpty();
         assertThat(response.payload().grammar().point()).isNotBlank();
     }
 

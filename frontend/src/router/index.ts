@@ -183,7 +183,7 @@ const router = createRouter({
           path: 'vocabulary',
           name: 'vocabulary',
           component: () => import('@/views/vocabulary/VocabularyView.vue'),
-          meta: { title: '词汇本' },
+          meta: { title: '生词本' },
         },
         {
           path: 'reading',

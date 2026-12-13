@@ -4,10 +4,9 @@ import { ElMessageBox } from 'element-plus'
 import type { ReadingNote, ReadingNoteType } from '@/types/api'
 
 /**
- * 本篇阅读笔记：短语 / 固定搭配 / 句子 / 语法点。
- * 展开后可看 AI 生成的结构化解释（句子结构、语法点、固定搭配、短语），
- * 并可定位原文、重新生成解释、把短语加入词汇本、把语法点加入语法闯关。
- * 状态与操作都属于父组件，这里只渲染与发事件。
+ * 本篇阅读笔记：选中句子后由 AI 直接生成短语 / 固定搭配 / 语法点 / 易错点。
+ * 展开后可看结构化解释，并可定位原文、重新生成解释、把短语加入生词本、
+ * 把语法点加入语法闯关。状态与操作都属于父组件，这里只渲染与发事件。
  */
 const props = defineProps<{
   notes: ReadingNote[]
@@ -27,7 +26,7 @@ const emit = defineEmits<{
 const TYPE_LABEL: Record<ReadingNoteType, string> = {
   PHRASE: '短语',
   COLLOCATION: '固定搭配',
-  SENTENCE: '句子',
+  SENTENCE: '句子解析',
   GRAMMAR: '语法点',
 }
 
@@ -79,11 +78,11 @@ function typeClass(note: ReadingNote) {
 
     <div v-else-if="!notes.length" class="notes-empty">
       <strong>还没有笔记</strong>
-      <p>选中一段短语、固定搭配、句子或语法点，点工具栏的「记笔记」。</p>
+      <p>选中一句想弄懂的句子，点工具栏的「记笔记」。AI 会直接拆出短语、固定搭配、语法点和易错点，并保存成笔记。</p>
     </div>
 
     <template v-else>
-      <p class="notes-summary">共 {{ notes.length }} 条 · 点击条目查看 AI 解释</p>
+      <p class="notes-summary">共 {{ notes.length }} 条 · 点击条目查看 AI 生成的解析</p>
       <article
         v-for="note in notes"
         :id="`reading-note-${note.id}`"
@@ -139,6 +138,20 @@ function typeClass(note: ReadingNote) {
                 <p v-if="part.example" class="part-example">{{ part.example }}</p>
               </div>
             </div>
+            <div v-if="note.aiJson.commonMistakes?.length" class="ai-block">
+              <span class="ai-label">COMMON MISTAKES · 易错点</span>
+              <div v-for="(mistake, index) in note.aiJson.commonMistakes" :key="index" class="part">
+                <p v-if="mistake.wrong" class="mistake-line wrong">
+                  <span class="mistake-mark">✗</span>
+                  <span class="mistake-text">{{ mistake.wrong }}</span>
+                </p>
+                <p class="mistake-line right">
+                  <span class="mistake-mark">✓</span>
+                  <span class="mistake-text">{{ mistake.right }}</span>
+                </p>
+                <p v-if="mistake.explanation" class="mistake-why">{{ mistake.explanation }}</p>
+              </div>
+            </div>
             <div v-if="note.aiJson.collocations?.length" class="ai-block">
               <span class="ai-label">COLLOCATIONS</span>
               <div v-for="(part, index) in note.aiJson.collocations" :key="index" class="part">
@@ -186,7 +199,7 @@ function typeClass(note: ReadingNote) {
               text
               @click="emit('add-vocab', note)"
             >
-              加入词汇本
+              加入生词本
             </el-button>
             <el-button
               v-if="note.noteType === 'GRAMMAR'"
@@ -387,6 +400,40 @@ function typeClass(note: ReadingNote) {
 
 .part .part-extra {
   color: var(--faint);
+}
+
+.part .mistake-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-family: var(--font-reading);
+  font-size: 13px;
+}
+
+.part .mistake-line.wrong {
+  color: var(--rose);
+}
+
+.part .mistake-line.wrong .mistake-text {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.part .mistake-line.right {
+  color: var(--green);
+}
+
+.mistake-mark {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.part .mistake-why {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .ai-meta {
