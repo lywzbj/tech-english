@@ -14,6 +14,12 @@ youdao/local_data/README.md）：
 脚本会逐条校验索引偏移、记录长度与 chunk 边界，并容忍源词库中少量在
 UTF-8 字符中间被截断的释义（丢弃末尾不完整的字节，不产生替换字符）。
 
+导入时同步提取两类衍生信息：
+  - 词性：释义段首的 n./adj./vt. 等标记。词级集合存 words.pos（逗号分隔，
+    固定顺序，如 "adj,n"），单个义项的词性存 senses.pos；
+  - 方括号标签：释义中的 [计]/[数]/[口]/[美俚] 等领域与语域标签，
+    词级集合存 words.domains（逗号分隔，按出现顺序，如 "计,数"）。
+
 用法：
   python3 scripts/build-youdao-db.py                    # 英文库 -> backend/data/youdao.db
   python3 scripts/build-youdao-db.py --direction en2ch  # 只要英译中
@@ -40,7 +46,16 @@ HEADER_SIZE = 9
 MAX_WORD_BYTES = 100
 NUM_TAG_RE = re.compile(r"^\[\d+\]")
 WORD_WS_RE = re.compile(r"[\s\u00a0\u200b]+")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+# 释义段首的词性白名单（词级集合按该顺序拼接）。排除 etc./Mr./sth. 等非词性标记。
+POS_ORDER = ("n", "v", "vt", "vi", "adj", "adv", "prep", "conj", "pron",
+             "art", "num", "int", "aux", "abbr", "pref", "suff", "symb", "comb", "vbl")
+# 长标记放在 alternation 前面，避免 "v" 抢占 "vt."。
+POS_HEAD_RE = re.compile(
+    r"^(vt|vi|vbl|adj|adv|abbr|prep|pron|num|pref|int|aux|comb|suff|symb|conj|art|n|v)\.")
+# 方括号短标签：领域（[计][数]）、语域（[口][美俚]）等，1-6 个汉字。
+DOMAIN_TAG_RE = re.compile(r"\[([\u4e00-\u9fff]{1,6})\]")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INPUT = REPO_ROOT / "youdao" / "local_data" / "database" / "dicten.db"
@@ -61,10 +76,11 @@ DICT_LANGUAGE = {
 
 WORD_INSERT = (
     "INSERT INTO words(id, word, word_lower, direction, language, "
-    "phonetic_uk, phonetic_us, phonetics_json, definition, phonetic_count, sense_count, source_file) "
-    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+    "phonetic_uk, phonetic_us, phonetics_json, definition, pos, domains, "
+    "phonetic_count, sense_count, source_file) "
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
 )
-SENSE_INSERT = "INSERT INTO senses(word_id, sense_index, text) VALUES (?,?,?)"
+SENSE_INSERT = "INSERT INTO senses(word_id, sense_index, text, pos) VALUES (?,?,?,?)"
 
 
 class DictionaryFormatError(ValueError):
@@ -173,6 +189,27 @@ def split_chunks(chunks: list[str]) -> tuple[list[str], list[str]]:
     return phonetics, senses
 
 
+def sense_pos(text: str) -> str:
+    """单个释义段段首的词性标记，如「adj. 幸福的」返回 adj；无标记返回空串。"""
+    m = POS_HEAD_RE.match(text)
+    return m.group(1) if m else ""
+
+
+def word_pos(sense_pos_list: list[str]) -> str:
+    """词级词性集合：全部义项的词性去重，按 POS_ORDER 固定顺序逗号连接。"""
+    found = set(sense_pos_list)
+    return ",".join(pos for pos in POS_ORDER if pos in found)
+
+
+def word_domains(senses: list[str]) -> str:
+    """词级方括号标签集合：全部释义中的 [计]/[口] 等标签按首次出现顺序去重。"""
+    seen: dict[str, None] = {}
+    for sense in senses:
+        for tag in DOMAIN_TAG_RE.findall(sense):
+            seen.setdefault(tag)
+    return ",".join(seen)
+
+
 def check_layout(data: bytes, defs_start: int, layouts: list[tuple[int, int]], name: str) -> bool:
     """校验定义区无重叠，并报告是否连续覆盖到文件末尾。"""
     ordered = sorted(layouts)
@@ -217,6 +254,8 @@ def create_schema(con: sqlite3.Connection) -> None:
             phonetic_us    TEXT NOT NULL DEFAULT '',
             phonetics_json TEXT NOT NULL DEFAULT '[]',
             definition     TEXT NOT NULL DEFAULT '',
+            pos            TEXT NOT NULL DEFAULT '',
+            domains        TEXT NOT NULL DEFAULT '',
             phonetic_count INTEGER NOT NULL DEFAULT 0,
             sense_count    INTEGER NOT NULL DEFAULT 0,
             source_file    TEXT NOT NULL
@@ -226,6 +265,7 @@ def create_schema(con: sqlite3.Connection) -> None:
             word_id     INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
             sense_index INTEGER NOT NULL,
             text        TEXT NOT NULL,
+            pos         TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (word_id, sense_index)
         ) WITHOUT ROWID;
         """
@@ -238,6 +278,9 @@ def build_database(inputs: list[Path], out_path: Path, directions: set[str] | No
     senses_total = 0
     truncated_total = 0
     direction_counts: dict[str, int] = {}
+    pos_word_total = 0
+    domain_word_total = 0
+    pos_counts: dict[str, int] = {}
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
@@ -286,6 +329,15 @@ def build_database(inputs: list[Path], out_path: Path, directions: set[str] | No
                     raise DictionaryFormatError(f"词头不是合法 UTF-8: offset={off}") from exc
                 phonetics, senses = split_chunks(chunks)
                 definition = " | ".join(senses)
+                sense_pos_list = [sense_pos(s) for s in senses]
+                pos = word_pos(sense_pos_list)
+                domains = word_domains(senses)
+                if pos:
+                    pos_word_total += 1
+                    for p in set(sense_pos_list):
+                        pos_counts[p] = pos_counts.get(p, 0) + 1
+                if domains:
+                    domain_word_total += 1
                 word_id = next_id
                 next_id += 1
                 included += 1
@@ -304,12 +356,14 @@ def build_database(inputs: list[Path], out_path: Path, directions: set[str] | No
                     phonetics[1] if len(phonetics) > 1 else "",
                     json.dumps(phonetics, ensure_ascii=False, separators=(",", ":")),
                     definition,
+                    pos,
+                    domains,
                     len(phonetics),
                     len(senses),
                     src.name,
                 ))
-                for sense_index, sense in enumerate(senses):
-                    senses_buf.append((word_id, sense_index, sense))
+                for sense_index, (sense, sense_pos_text) in enumerate(zip(senses, sense_pos_list)):
+                    senses_buf.append((word_id, sense_index, sense, sense_pos_text))
 
                 if len(words_buf) >= 2000:
                     flush()
@@ -334,6 +388,7 @@ def build_database(inputs: list[Path], out_path: Path, directions: set[str] | No
             CREATE INDEX idx_words_word ON words(word);
             CREATE INDEX idx_words_word_lower ON words(word_lower);
             CREATE INDEX idx_words_direction ON words(direction);
+            CREATE INDEX idx_words_pos ON words(pos);
             """
         )
 
@@ -345,6 +400,9 @@ def build_database(inputs: list[Path], out_path: Path, directions: set[str] | No
             "entry_count": str(entries_total),
             "sense_count": str(senses_total),
             "truncated_chunks": str(truncated_total),
+            "pos_words": str(pos_word_total),
+            "domain_words": str(domain_word_total),
+            "pos_distribution": json.dumps(pos_counts, ensure_ascii=False, sort_keys=True),
         }
         for pair, count in sorted(direction_counts.items()):
             meta[f"direction.{pair}"] = str(count)
@@ -378,6 +436,8 @@ def build_database(inputs: list[Path], out_path: Path, directions: set[str] | No
         "senses": senses_total,
         "truncated": truncated_total,
         "directions": direction_counts,
+        "pos_words": pos_word_total,
+        "domain_words": domain_word_total,
         "size": out_path.stat().st_size,
     }
 
@@ -420,6 +480,8 @@ def main() -> int:
     dirs = " / ".join(f"{k} {v:,}" for k, v in sorted(result["directions"].items()))
     print(f"解析 {len(inputs)} 个词库：{result['entries']:,} 词条（{dirs}），"
           f"{result['senses']:,} 条释义")
+    print(f"词性解析：{result['pos_words']:,} 词条带词性，"
+          f"{result['domain_words']:,} 词条带领域/语域标签")
     if result["truncated"]:
         print(f"注意：{result['truncated']} 条释义在源文件中被截断，已保留可解码部分")
     print(f"已生成 {args.out}（{result['size'] / 1024 / 1024:.1f} MiB）")
