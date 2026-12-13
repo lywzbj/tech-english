@@ -2,6 +2,8 @@ package com.techenglish.dictionary;
 
 import java.util.List;
 
+import jakarta.validation.constraints.NotNull;
+
 /**
  * 词典模块对外的稳定数据结构。其它模块只应依赖这里的字段，不感知底层词库
  * （当前是有道离线库，之后可以换成在线词典或混合实现）。
@@ -43,5 +45,13 @@ public final class DictionaryDtos {
             List<Sense> senses,
             String provider
     ) {
+    }
+
+    /** 单词标签；wordCount 是该标签下已关联的单词数（单词详情页内场景为 0）。 */
+    public record TagDto(long id, String name, long wordCount) {
+    }
+
+    /** 整组覆盖一个单词的标签；名字不存在时后端自动创建。 */
+    public record TagAssignRequest(@NotNull List<String> tags) {
     }
 }

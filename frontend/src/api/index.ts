@@ -23,6 +23,8 @@ import type {
   Dashboard,
   DictionaryEntry,
   DictionarySuggestResponse,
+  DictionaryTag,
+  DictionaryTagAssignRequest,
   ExamDraftItem,
   ExamImportDraft,
   ExamPaperDetail,
@@ -343,6 +345,18 @@ export const dictionaryApi = {
   lookup: (word: string) =>
     http
       .get<DictionaryEntry>('/dictionary/lookup', { params: { word } })
+      .then((r) => r.data),
+  /** 全局标签列表，供下拉选项；每个标签带已关联词数。 */
+  tags: () => http.get<DictionaryTag[]>('/dictionary/tags').then((r) => r.data),
+  /** 一个单词当前的标签。 */
+  wordTags: (id: number) =>
+    http.get<DictionaryTag[]>(`/dictionary/words/${id}/tags`).then((r) => r.data),
+  /** 整组覆盖一个单词的标签；名字不存在时后端自动创建。 */
+  assignWordTags: (id: number, tags: string[]) =>
+    http
+      .put<DictionaryTag[]>(`/dictionary/words/${id}/tags`, {
+        tags,
+      } satisfies DictionaryTagAssignRequest)
       .then((r) => r.data),
 }
 

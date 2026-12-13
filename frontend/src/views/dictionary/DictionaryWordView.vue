@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft } from '@element-plus/icons-vue'
+import { ArrowLeft, Plus } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { dictionaryApi } from '@/api'
 import { errorMessage } from '@/utils/error'
-import type { DictionaryEntry } from '@/types/api'
+import type { DictionaryEntry, DictionaryTag } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -12,6 +13,20 @@ const router = useRouter()
 const entry = ref<DictionaryEntry | null>(null)
 const loading = ref(true)
 const error = ref('')
+
+/* ---------- 单词标签：右下角标签卡，点击进入原地多选下拉 ---------- */
+const tags = ref<string[]>([])
+const allTags = ref<string[]>([])
+const tagsLoading = ref(false)
+const tagEditing = ref(false)
+const tagDraft = ref<string[]>([])
+const tagSaving = ref(false)
+
+const tagOptions = computed(() => {
+  // 当前已选但全局列表里没有的名字（新创建的）也要出现在选项里。
+  const extra = tagDraft.value.filter((name) => !allTags.value.includes(name))
+  return [...allTags.value, ...extra]
+})
 
 const POS_PATTERN = /^([a-zA-Z]+\.(?:\s*[&/,]\s*[a-zA-Z]+\.)*)\s+(.+)$/
 
@@ -103,6 +118,61 @@ async function load() {
   } finally {
     loading.value = false
   }
+  // 标签加载失败不阻塞词条展示；下拉打开时会再拉一次全局标签。
+  loadTags(id)
+}
+
+async function loadTags(id: number) {
+  tagsLoading.value = true
+  try {
+    const [current, all] = await Promise.all([
+      dictionaryApi.wordTags(id),
+      dictionaryApi.tags().catch(() => [] as DictionaryTag[]),
+    ])
+    tags.value = current.map((tag) => tag.name)
+    allTags.value = all.map((tag) => tag.name)
+    tagEditing.value = false
+  } catch {
+    tags.value = []
+  } finally {
+    tagsLoading.value = false
+  }
+}
+
+function startTagEdit() {
+  if (tagsLoading.value || tagSaving.value) return
+  tagDraft.value = [...tags.value]
+  tagEditing.value = true
+}
+
+/** 下拉收起/失焦时整组提交，回到展示态。 */
+async function commitTagEdit() {
+  if (!tagEditing.value || tagSaving.value) return
+  const id = Number(route.params.id)
+  if (!Number.isInteger(id) || id <= 0) {
+    tagEditing.value = false
+    return
+  }
+  tagSaving.value = true
+  try {
+    const saved = await dictionaryApi.assignWordTags(id, tagDraft.value)
+    tags.value = saved.map((tag) => tag.name)
+    saved.forEach((tag) => {
+      if (!allTags.value.includes(tag.name)) allTags.value.push(tag.name)
+    })
+    tagEditing.value = false
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存标签失败'))
+    // 保留编辑态和草稿，用户可以重试或手动收起。
+  } finally {
+    tagSaving.value = false
+  }
+}
+
+/** 保存失败后收起时不再提交，直接回到上次成功的展示值。 */
+function cancelTagEdit() {
+  tagDraft.value = [...tags.value]
+  tagEditing.value = false
 }
 
 watch(() => route.params.id, load, { immediate: true })
@@ -152,31 +222,89 @@ watch(() => route.params.id, load, { immediate: true })
       </header>
 
       <div class="detail-grid">
-        <section class="card card-pad definitions">
-          <div class="section-head">
-            <h2 class="section-title">释义</h2>
-            <span class="faint small">{{ entry.senses.length }} 个义项</span>
-          </div>
+        <div class="detail-main">
+          <section class="card card-pad definitions">
+            <div class="section-head">
+              <h2 class="section-title">释义</h2>
+              <span class="faint small">{{ entry.senses.length }} 个义项</span>
+            </div>
 
-          <ol v-if="senseRows.length" class="sense-list">
-            <li
-              v-for="sense in senseRows"
-              :key="sense.index"
-              class="sense-item"
+            <ol v-if="senseRows.length" class="sense-list">
+              <li
+                v-for="sense in senseRows"
+                :key="sense.index"
+                class="sense-item"
+              >
+                <span class="sense-index">{{ sense.index + 1 }}</span>
+                <div class="sense-body">
+                  <span v-if="sense.pos" class="sense-pos">{{ sense.pos }}</span>
+                  <p>{{ sense.body }}</p>
+                </div>
+              </li>
+            </ol>
+
+            <div v-else class="empty inner-empty">
+              <span class="empty-icon">Aa</span>
+              <strong>该词条没有可展示的释义</strong>
+            </div>
+          </section>
+
+          <section class="card card-pad tag-card">
+            <div class="section-head">
+              <h2 class="section-title">标签</h2>
+              <span class="faint small">{{ tags.length ? `${tags.length} 个` : '未设置' }}</span>
+            </div>
+
+            <!-- 编辑态：原地多选下拉，选项 = 全局标签，输入新名回车即创建。 -->
+            <el-select
+              v-if="tagEditing"
+              v-model="tagDraft"
+              class="tag-select"
+              multiple
+              filterable
+              allow-create
+              default-first-option
+              :loading="tagSaving"
+              placeholder="选择或输入新标签…"
+              @visible-change="(open: boolean) => (open ? undefined : commitTagEdit())"
             >
-              <span class="sense-index">{{ sense.index + 1 }}</span>
-              <div class="sense-body">
-                <span v-if="sense.pos" class="sense-pos">{{ sense.pos }}</span>
-                <p>{{ sense.body }}</p>
-              </div>
-            </li>
-          </ol>
+              <el-option v-for="name in tagOptions" :key="name" :label="name" :value="name" />
+            </el-select>
+            <p v-if="tagEditing" class="tag-hint">
+              输入新标签名回车即可创建；点空白处收起并保存。
+            </p>
 
-          <div v-else class="empty inner-empty">
-            <span class="empty-icon">Aa</span>
-            <strong>该词条没有可展示的释义</strong>
-          </div>
-        </section>
+            <!-- 展示态：有标签点标签编辑，无标签只有一个加号图标。 -->
+            <template v-else>
+              <div v-if="tags.length" class="tag-row">
+                <button
+                  v-for="name in tags"
+                  :key="name"
+                  type="button"
+                  class="pill green tag-chip"
+                  title="点击编辑标签"
+                  @click="startTagEdit()"
+                >
+                  {{ name }}
+                </button>
+                <button
+                  type="button"
+                  class="tag-add"
+                  title="添加标签"
+                  @click="startTagEdit()"
+                >
+                  <el-icon><Plus /></el-icon>
+                </button>
+              </div>
+              <div v-else class="tag-empty" @click="startTagEdit()">
+                <button type="button" class="tag-add" title="添加标签" @click="startTagEdit()">
+                  <el-icon><Plus /></el-icon>
+                </button>
+                <span class="faint small">还没有标签，点加号添加</span>
+              </div>
+            </template>
+          </section>
+        </div>
 
         <aside class="side">
           <section class="card card-pad info-card">
@@ -321,6 +449,73 @@ watch(() => route.params.id, load, { immediate: true })
   align-items: start;
   gap: 18px;
   margin-top: 18px;
+}
+
+.detail-main {
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+
+/* 右下角的标签卡：默认只占一小条，视觉上贴在释义卡下方。 */
+.tag-card {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+
+.tag-row,
+.tag-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tag-chip {
+  cursor: pointer;
+  transition: 140ms ease;
+}
+
+.tag-chip:hover {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px var(--green-soft);
+}
+
+/* 无标签时的加号小图标：点击原地变成多选下拉。 */
+.tag-add {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px dashed var(--green-line);
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 13px;
+  cursor: pointer;
+  transition: 140ms ease;
+}
+
+.tag-add:hover {
+  border-style: solid;
+  border-color: var(--green);
+  background: var(--green-3);
+}
+
+.tag-empty {
+  cursor: pointer;
+}
+
+.tag-select {
+  width: 100%;
+}
+
+.tag-hint {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11px;
 }
 
 .definitions {

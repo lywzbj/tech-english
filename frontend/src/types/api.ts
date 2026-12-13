@@ -528,6 +528,18 @@ export interface DictionaryEntry {
   provider: string
 }
 
+/** 单词标签；详情页内 wordCount 恒为 0，仅在全局标签列表里有值。 */
+export interface DictionaryTag {
+  id: number
+  name: string
+  wordCount: number
+}
+
+/** 整组覆盖一个单词的标签；名字不存在时后端自动创建。 */
+export interface DictionaryTagAssignRequest {
+  tags: string[]
+}
+
 export interface VocabLookup {
   vocabId: number
   lemma: string
