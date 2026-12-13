@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  Aim,
   Calendar,
   Collection,
   DataAnalysis,
@@ -36,6 +37,7 @@ const allPrimary = [
   { name: 'reading', label: '阅读实验室', icon: Reading, to: '/reading' },
   { name: 'reading-tags', label: '标签管理', icon: PriceTag, to: '/reading/tags' },
   { name: 'vocabulary', label: '生词本', icon: Notebook, to: '/vocabulary' },
+  { name: 'dictionary', label: '单词查询', icon: Aim, to: '/dictionary' },
   { name: 'search', label: '知识搜索', icon: Search, to: '/search' },
 ]
 
@@ -57,6 +59,7 @@ function active(name: string) {
   if (name === 'reading') return route.name === 'reading' || route.name === 'reading-detail'
   if (name === 'exams')
     return ['exams', 'exam-detail', 'exam-practice', 'exam-attempt'].includes(String(route.name))
+  if (name === 'dictionary') return ['dictionary', 'dictionary-word'].includes(String(route.name))
   return route.name === name
 }
 

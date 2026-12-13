@@ -1,0 +1,34 @@
+package com.techenglish.dictionary;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 词典查询的通用接口。业务模块（生词本、阅读、搜索等）应依赖本接口，
+ * 而不是直接依赖某个离线库或表结构。
+ *
+ * <p>实现方自行处理可用性：{@link #isAvailable()} 为 false 时，
+ * 查询方法会抛出 503（{@code DICTIONARY_UNAVAILABLE}）。</p>
+ */
+public interface DictionaryProvider {
+
+    /** 实现名称，会出现在详情响应里，例如 {@code youdao-offline}。 */
+    String name();
+
+    boolean isAvailable();
+
+    /**
+     * 按词头前缀联想。空查询返回空列表；结果按“完全匹配 → 词头更短 →
+     * 字典序”排序，并保证同一词头只出现一次。
+     *
+     * @param query 用户输入，允许大小写和多余空白
+     * @param limit 期望条数；<=0 时使用配置默认值，并受配置上限约束
+     */
+    List<DictionaryDtos.Suggestion> suggest(String query, int limit);
+
+    /** 按词条主键查询；适合从联想结果跳转详情。 */
+    Optional<DictionaryDtos.Entry> findById(long id);
+
+    /** 按词头精确查询（大小写不敏感）；同一词头有多个条目时返回释义最多的一个。 */
+    Optional<DictionaryDtos.Entry> findByWord(String word);
+}

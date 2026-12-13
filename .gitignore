@@ -23,3 +23,6 @@ backend/logs/
 *.db-shm
 .DS_Store
 repo/
+# 有道词库解压后的原始数据与本地验证截图不入库
+youdao/local_data/
+gui-test-screenshots/

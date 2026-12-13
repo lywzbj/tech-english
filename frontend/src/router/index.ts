@@ -211,6 +211,18 @@ const router = createRouter({
           meta: { title: '阅读' },
         },
         {
+          path: 'dictionary',
+          name: 'dictionary',
+          component: () => import('@/views/dictionary/DictionarySearchView.vue'),
+          meta: { title: '单词查询' },
+        },
+        {
+          path: 'dictionary/:id',
+          name: 'dictionary-word',
+          component: () => import('@/views/dictionary/DictionaryWordView.vue'),
+          meta: { title: '单词详情' },
+        },
+        {
           path: 'search',
           name: 'search',
           component: () => import('@/views/search/SearchView.vue'),

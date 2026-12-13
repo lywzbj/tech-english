@@ -21,6 +21,8 @@ import type {
   ConceptNoteUpdateRequest,
   ConceptTree,
   Dashboard,
+  DictionaryEntry,
+  DictionarySuggestResponse,
   ExamDraftItem,
   ExamImportDraft,
   ExamPaperDetail,
@@ -326,6 +328,22 @@ export const aiApi = {
     http.post<AiExplainResponse>('/ai/explain', body).then((r) => r.data),
   judgeGuess: (body: { word: string; guess: string; context?: string }) =>
     http.post<VocabJudgeResponse>('/ai/judge-guess', body).then((r) => r.data),
+}
+
+export const dictionaryApi = {
+  /** 词头前缀联想；输入变化时调用，limit 由后端再做一次上限约束。 */
+  suggest: (q: string, limit = 10) =>
+    http
+      .get<DictionarySuggestResponse>('/dictionary/suggest', { params: { q, limit } })
+      .then((r) => r.data),
+  /** 词条详情（联想结果里的 id）。 */
+  word: (id: number) =>
+    http.get<DictionaryEntry>(`/dictionary/words/${id}`).then((r) => r.data),
+  /** 按词头精确查询，供其它页面复用。 */
+  lookup: (word: string) =>
+    http
+      .get<DictionaryEntry>('/dictionary/lookup', { params: { word } })
+      .then((r) => r.data),
 }
 
 export const searchApi = {

@@ -16,6 +16,9 @@ spring:
 app:
   ai:
     provider: mock
+  dictionary:
+    # 单元测试不应依赖本地生成的 backend/data/youdao.db。
+    enabled: false
   vector:
     enabled: true
     provider: hash

@@ -93,6 +93,14 @@ app:
       exam-import: ${AI_PROMPT_VERSION_EXAM_IMPORT:v2}
       exam-grade: ${AI_PROMPT_VERSION_EXAM_GRADE:v1}
       concept-exercise-gen: ${AI_PROMPT_VERSION_CONCEPT_EXERCISE_GEN:v3}
+  # 单词查询：有道离线词库与业务主库分离，只读小连接池，不参与 JPA/事务。
+  # 词库由 scripts/build-youdao-db.py 生成；路径相对 backend/ 启动目录。
+  dictionary:
+    enabled: ${DICTIONARY_ENABLED:true}
+    path: ${DICTIONARY_DB_PATH:./data/youdao.db}
+    pool-size: ${DICTIONARY_POOL_SIZE:4}
+    suggest-default-limit: ${DICTIONARY_SUGGEST_LIMIT:10}
+    suggest-max-limit: 20
   vector:
     enabled: ${VECTOR_ENABLED:true}
     dimension: ${EMBEDDING_DIMENSION:384}
