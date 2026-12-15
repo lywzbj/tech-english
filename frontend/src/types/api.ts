@@ -956,6 +956,8 @@ export interface ExamPaperSummary {
   name: string
   tag: string
   tagLabel: string
+  conceptNodeId: number | null
+  conceptName: string | null
   durationMinutes: number
   totalScore: number
   questionCount: number
@@ -1007,6 +1009,8 @@ export interface ExamPaperDetail {
   name: string
   tag: string
   tagLabel: string
+  conceptNodeId: number | null
+  conceptName: string | null
   durationMinutes: number
   totalScore: number
   createdAt: string
@@ -1018,22 +1022,32 @@ export interface ExamPaperRequest {
   name: string
   tag: string
   durationMinutes: number
+  conceptNodeId: number | null
 }
 
-/** 一道 AI 解析出的草稿题（审核页可编辑，确认后入库）。 */
-export interface ExamDraftItem {
-  tempId: number | null
+/** 一道题的可编辑内容：导入复核、手工新增和原地编辑共用。 */
+export interface ExamQuestionContent {
   type: string
   prompt: string
   options: string[]
   answer: string
   explanation: string
   score: number
-  warnings: string[]
   /** 复合题：共享材料原文。 */
   material?: string
   /** 复合题：小题列表(含答案与分值)，小节总分 = Σ小题分。 */
   subQuestions?: ExamSubQuestionDraft[]
+}
+
+/** 一道 AI 解析出的草稿题（审核页可编辑，确认后入库）。 */
+export interface ExamDraftItem extends ExamQuestionContent {
+  tempId: number | null
+  warnings: string[]
+}
+
+/** 已保存题目的完整编辑数据（仅在编辑时按需读取，做题页不下发）。 */
+export interface ExamEditableQuestion extends ExamQuestionContent {
+  id: number
 }
 
 export interface ExamImportDraft {

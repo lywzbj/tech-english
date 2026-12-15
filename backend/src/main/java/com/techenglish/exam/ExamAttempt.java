@@ -52,4 +52,8 @@ public class ExamAttempt extends BaseEntity {
 
     @Column(name = "total_score", nullable = false, precision = 6, scale = 2)
     private BigDecimal totalScore = BigDecimal.ZERO;
+
+    /** 开考时的题目快照 JSON；历史成绩与判分只读它，不再读试卷当前题目。 */
+    @Column(name = "question_snapshot_json", columnDefinition = "TEXT")
+    private String questionSnapshotJson;
 }

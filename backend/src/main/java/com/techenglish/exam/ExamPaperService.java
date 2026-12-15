@@ -3,6 +3,9 @@ package com.techenglish.exam;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.techenglish.common.ApiException;
+import com.techenglish.concept.ConceptNode;
+import com.techenglish.concept.ConceptNodeRepository;
+import com.techenglish.concept.ConceptNodeType;
 import com.techenglish.question.Question;
 import com.techenglish.question.QuestionRepository;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +19,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -33,6 +38,8 @@ public class ExamPaperService {
     private final ExamPaperQuestionRepository linkRepository;
     private final ExamAttemptRepository attemptRepository;
     private final QuestionRepository questionRepository;
+    private final ExamAttemptSnapshotService snapshotService;
+    private final ConceptNodeRepository conceptNodeRepository;
     private final ObjectMapper objectMapper;
 
     public List<ExamApiDtos.TagDto> tags() {
@@ -53,10 +60,16 @@ public class ExamPaperService {
         Map<Long, List<ExamAttempt>> history = attemptRepository
                 .findByUserIdAndDeletedOrderByIdDesc(userId, 0).stream()
                 .collect(Collectors.groupingBy(ExamAttempt::getExamPaperId));
+        Map<Long, String> conceptNames = conceptNames(papers.stream()
+                .map(ExamPaper::getConceptNodeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
         return papers.stream()
                 .map(paper -> {
                     List<ExamAttempt> attempts = history.getOrDefault(paper.getId(), List.of());
-                    return toSummary(paper,
+                    Long conceptId = paper.getConceptNodeId();
+                    String conceptName = conceptId == null ? null : conceptNames.get(conceptId);
+                    return toSummary(paper, conceptName,
                             questionCounts.getOrDefault(paper.getId(), 0L).intValue(),
                             attempts.size(),
                             bestScore(attempts));
@@ -71,10 +84,11 @@ public class ExamPaperService {
         paper.setUserId(userId);
         paper.setName(request.name().strip());
         paper.setTag(tag.name());
+        paper.setConceptNodeId(resolveConceptNodeId(request.conceptNodeId(), null));
         paper.setDurationMinutes(request.durationMinutes());
         paper.setTotalScore(BigDecimal.ZERO);
         paperRepository.save(paper);
-        return toSummary(paper, 0, 0, null);
+        return toSummary(paper, conceptName(paper.getConceptNodeId()), 0, 0, null);
     }
 
     @Transactional
@@ -82,12 +96,14 @@ public class ExamPaperService {
         ExamPaper paper = requirePaper(userId, paperId);
         paper.setName(request.name().strip());
         paper.setTag(requireTag(request.tag()).name());
+        paper.setConceptNodeId(resolveConceptNodeId(request.conceptNodeId(), paper.getConceptNodeId()));
         paper.setDurationMinutes(request.durationMinutes());
         paperRepository.save(paper);
         int questionCount = (int) linkRepository.countByExamPaperIdAndDeleted(paperId, 0);
         List<ExamAttempt> attempts = attemptRepository
                 .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(paperId, userId, 0);
-        return toSummary(paper, questionCount, attempts.size(), bestScore(attempts));
+        return toSummary(paper, conceptName(paper.getConceptNodeId()),
+                questionCount, attempts.size(), bestScore(attempts));
     }
 
     /** Soft-deletes the paper and its membership rows; bank questions stay for other papers. */
@@ -124,6 +140,7 @@ public class ExamPaperService {
                 .toList();
         return new ExamApiDtos.PaperDetail(
                 paper.getId(), paper.getName(), paper.getTag(), tagLabel(paper.getTag()),
+                paper.getConceptNodeId(), conceptName(paper.getConceptNodeId()),
                 paper.getDurationMinutes(), paper.getTotalScore(), paper.getCreatedAt(),
                 cards, summaries);
     }
@@ -140,6 +157,7 @@ public class ExamPaperService {
         ExamPaperQuestion link = linkRepository
                 .findByExamPaperIdAndQuestionIdAndDeleted(paperId, questionId, 0)
                 .orElseThrow(() -> ApiException.notFound("EXAM_QUESTION_NOT_FOUND", "该题不在这份试卷中"));
+        snapshotService.freezeExistingAttempts(paperId);
         link.setDeleted(1);
         linkRepository.save(link);
         questionRepository.findById(questionId).ifPresent(question -> {
@@ -159,7 +177,11 @@ public class ExamPaperService {
         List<ExamPaperQuestion> links =
                 linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(paperId, 0);
         if (links.isEmpty()) {
-            throw ApiException.badRequest("EXAM_EMPTY", "试卷还没有题目，请先导入 Word 试卷");
+            throw ApiException.badRequest("EXAM_EMPTY", "试卷还没有题目，请先导入或新增题目");
+        }
+        List<ExamQuestionSnapshot> snapshots = snapshotService.snapshotsForLinks(links);
+        if (snapshots.isEmpty()) {
+            throw ApiException.badRequest("EXAM_EMPTY", "试卷还没有可用题目");
         }
         Instant startedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         ExamAttempt attempt = new ExamAttempt();
@@ -168,20 +190,20 @@ public class ExamPaperService {
         attempt.setStatus(ExamAttempt.STATUS_IN_PROGRESS);
         attempt.setStartedAt(startedAt);
         attempt.setTotalScore(paper.getTotalScore());
+        attempt.setQuestionSnapshotJson(snapshotService.serialize(snapshots));
         attemptRepository.save(attempt);
 
-        Map<Long, Question> questions = questionsByIds(links);
-        List<ExamApiDtos.ExamQuestionView> views = new ArrayList<>();
-        for (ExamPaperQuestion link : links) {
-            Question question = questions.get(link.getQuestionId());
-            if (question == null || question.getDeleted() == 1) {
-                continue;
-            }
-            views.add(new ExamApiDtos.ExamQuestionView(
-                    question.getId(), question.getType(), question.getPrompt(),
-                    readOptions(question.getOptionsJson()), link.getScore(),
-                    question.getMaterial(), subViews(question.getSubQuestionsJson())));
-        }
+        List<ExamApiDtos.ExamQuestionView> views = snapshots.stream()
+                .map(snapshot -> new ExamApiDtos.ExamQuestionView(
+                        snapshot.questionId(), snapshot.type(), snapshot.prompt(),
+                        snapshot.options() == null ? List.of() : snapshot.options(),
+                        snapshot.maxScore(), snapshot.material(),
+                        snapshot.subQuestions() == null ? List.of()
+                                : snapshot.subQuestions().stream()
+                                        .map(sub -> new ExamApiDtos.SubQuestionView(
+                                                sub.stem(), sub.options() == null ? List.of() : sub.options()))
+                                        .toList()))
+                .toList();
         return new ExamApiDtos.StartResponse(
                 attempt.getId(), paper.getId(), paper.getName(), tagLabel(paper.getTag()),
                 paper.getDurationMinutes(), paper.getTotalScore(), startedAt,
@@ -270,10 +292,51 @@ public class ExamPaperService {
         return tag;
     }
 
-    private ExamApiDtos.PaperSummary toSummary(ExamPaper paper, int questionCount,
-                                               int attemptCount, BigDecimal bestScore) {
+    /**
+     * Associates a paper with a KNOWLEDGE node. Re-submitting the paper's
+     * existing id is allowed even if that node has since been deleted, so
+     * editing unrelated fields never fails on a stale association.
+     */
+    private Long resolveConceptNodeId(Long requestedId, Long currentId) {
+        if (requestedId == null) {
+            return null;
+        }
+        if (requestedId.equals(currentId)) {
+            return requestedId;
+        }
+        ConceptNode node = conceptNodeRepository.findById(requestedId)
+                .orElseThrow(() -> ApiException.badRequest(
+                        "EXAM_CONCEPT_NOT_FOUND", "关联的概念知识点不存在"));
+        if (node.getNodeType() != ConceptNodeType.KNOWLEDGE) {
+            throw ApiException.badRequest(
+                    "EXAM_CONCEPT_NOT_KNOWLEDGE", "只能关联概念知识节点");
+        }
+        return node.getId();
+    }
+
+    private String conceptName(Long conceptNodeId) {
+        if (conceptNodeId == null) {
+            return null;
+        }
+        return conceptNodeRepository.findById(conceptNodeId)
+                .map(ConceptNode::getName)
+                .orElse(null);
+    }
+
+    private Map<Long, String> conceptNames(Set<Long> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return conceptNodeRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(ConceptNode::getId, ConceptNode::getName));
+    }
+
+    private ExamApiDtos.PaperSummary toSummary(ExamPaper paper, String conceptName,
+                                               int questionCount, int attemptCount,
+                                               BigDecimal bestScore) {
         return new ExamApiDtos.PaperSummary(
                 paper.getId(), paper.getName(), paper.getTag(), tagLabel(paper.getTag()),
+                paper.getConceptNodeId(), conceptName,
                 paper.getDurationMinutes(), paper.getTotalScore(), questionCount,
                 paper.getUpdatedAt(), attemptCount, bestScore);
     }

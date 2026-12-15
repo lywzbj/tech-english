@@ -18,4 +18,7 @@ public interface ExamPaperQuestionRepository extends JpaRepository<ExamPaperQues
                                                                          Integer deleted);
 
     long countByExamPaperIdAndDeleted(Long examPaperId, Integer deleted);
+
+    /** 含软删墓碑行：试卷删除时 membership 只软删不更新 updated_at，同步靠墓碑下发。 */
+    List<ExamPaperQuestion> findByExamPaperIdIn(Collection<Long> examPaperIds);
 }

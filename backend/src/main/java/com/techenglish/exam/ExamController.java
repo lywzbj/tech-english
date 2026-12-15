@@ -25,6 +25,7 @@ public class ExamController {
 
     private final ExamPaperService paperService;
     private final ExamImportService importService;
+    private final ExamQuestionService questionService;
     private final ExamGradingService gradingService;
 
     /** Tag dictionary for the create/edit dropdown. */
@@ -61,6 +62,22 @@ public class ExamController {
         paperService.delete(user.id(), id);
     }
 
+    @GetMapping("/{id}/questions/{questionId}")
+    public ExamApiDtos.EditableQuestion editableQuestion(@AuthenticationPrincipal AuthUser user,
+                                                         @PathVariable Long id,
+                                                         @PathVariable Long questionId) {
+        return questionService.editable(user.id(), id, questionId);
+    }
+
+    /** Updates the saved question in place; identity, ordering and past attempts stay unchanged. */
+    @PutMapping("/{id}/questions/{questionId}")
+    public ExamApiDtos.PaperDetail updateQuestion(@AuthenticationPrincipal AuthUser user,
+                                                  @PathVariable Long id,
+                                                  @PathVariable Long questionId,
+                                                  @Valid @RequestBody ExamApiDtos.QuestionUpdateRequest request) {
+        return questionService.update(user.id(), id, questionId, request);
+    }
+
     /** Removes one question from the paper (and retires the bank row). */
     @DeleteMapping("/{id}/questions/{questionId}")
     public ExamApiDtos.PaperDetail removeQuestion(@AuthenticationPrincipal AuthUser user,
@@ -69,7 +86,15 @@ public class ExamController {
         return paperService.removeQuestion(user.id(), id, questionId);
     }
 
-    /** Uploads a .docx and returns an AI-extracted draft for review — persists nothing. */
+    /** Uploads a Word or Markdown file and returns an AI-extracted draft for review — persists nothing. */
+    @PostMapping(value = "/{id}/import-file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ExamApiDtos.ImportDraft importFile(@AuthenticationPrincipal AuthUser user,
+                                              @PathVariable Long id,
+                                              @RequestParam("file") MultipartFile file) {
+        return importService.parseDraft(user.id(), id, file);
+    }
+
+    /** Backward-compatible alias for older clients; new clients use {@code /import-file}. */
     @PostMapping(value = "/{id}/import-docx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ExamApiDtos.ImportDraft importDocx(@AuthenticationPrincipal AuthUser user,
                                               @PathVariable Long id,
@@ -77,12 +102,20 @@ public class ExamController {
         return importService.parseDraft(user.id(), id, file);
     }
 
+    /** Parses Markdown typed in the browser into an editable draft — persists nothing. */
+    @PostMapping("/{id}/import-markdown")
+    public ExamApiDtos.ImportDraft importMarkdown(@AuthenticationPrincipal AuthUser user,
+                                                  @PathVariable Long id,
+                                                  @Valid @RequestBody ExamApiDtos.MarkdownImportRequest request) {
+        return importService.parseMarkdownDraft(user.id(), id, request.markdown());
+    }
+
     /** Persists the reviewed questions and links them to the paper with scores. */
     @PostMapping("/{id}/questions")
     public ExamApiDtos.SaveResponse saveQuestions(@AuthenticationPrincipal AuthUser user,
                                                   @PathVariable Long id,
                                                   @Valid @RequestBody ExamApiDtos.SaveQuestionsRequest request) {
-        return importService.saveQuestions(user.id(), id, request);
+        return questionService.saveQuestions(user.id(), id, request);
     }
 
     /** Opens a sitting: attempt id + answer-free paper + deadline for the countdown. */

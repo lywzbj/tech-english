@@ -53,7 +53,7 @@ public class ExamGradingService {
     private final ExamAttemptRepository attemptRepository;
     private final ExamAttemptQuestionRepository attemptQuestionRepository;
     private final ExamPaperRepository paperRepository;
-    private final ExamPaperQuestionRepository linkRepository;
+    private final ExamAttemptSnapshotService snapshotService;
     private final QuestionRepository questionRepository;
     private final QuestionAttemptRepository questionAttemptRepository;
     private final AiGateway aiGateway;
@@ -76,11 +76,17 @@ public class ExamGradingService {
             throw ApiException.badRequest("EXAM_TIME_UP", "答题时间已结束且超过宽限期，无法判分；请重新开始一份作答");
         }
 
-        List<ExamPaperQuestion> links =
-                linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(paper.getId(), 0);
-        Map<Long, Question> questions = links.isEmpty() ? Map.of()
-                : questionRepository.findAllById(links.stream().map(ExamPaperQuestion::getQuestionId).toList())
-                        .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
+        List<ExamQuestionSnapshot> snapshots = snapshotService.read(attempt);
+        if (snapshots.isEmpty()) {
+            // 兼容上线前已开始、尚无快照的作答。
+            snapshots = snapshotService.snapshotsFromCurrentPaper(paper.getId());
+            attempt.setQuestionSnapshotJson(snapshotService.serialize(snapshots));
+            attemptRepository.save(attempt);
+        }
+        List<ExamPaperQuestion> links = snapshots.stream().map(this::gradingLink).toList();
+        Map<Long, Question> questions = snapshots.stream()
+                .collect(Collectors.toMap(ExamQuestionSnapshot::questionId,
+                        snapshot -> snapshotService.toQuestion(snapshot)));
         Map<Long, String> submitted = new HashMap<>();
         for (ExamApiDtos.AnswerItem item : request.answers()) {
             submitted.put(item.questionId(), item.answer() == null ? "" : item.answer());
@@ -135,9 +141,15 @@ public class ExamGradingService {
                 .orElseThrow(() -> ApiException.notFound("EXAM_NOT_FOUND", "试卷不存在"));
         List<ExamAttemptQuestion> rows =
                 attemptQuestionRepository.findByAttemptIdAndDeletedOrderByIdAsc(attemptId, 0);
-        Map<Long, Question> questions = rows.isEmpty() ? Map.of()
-                : questionRepository.findAllById(rows.stream().map(ExamAttemptQuestion::getQuestionId).toList())
-                        .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
+        Map<Long, Question> questions = new HashMap<>();
+        for (ExamQuestionSnapshot snapshot : snapshotService.read(attempt)) {
+            questions.put(snapshot.questionId(), snapshotService.toQuestion(snapshot));
+        }
+        if (questions.isEmpty() && !rows.isEmpty()) {
+            // 未经历编辑的旧作答可以直接回落到当前题目内容。
+            questions = questionRepository.findAllById(rows.stream().map(ExamAttemptQuestion::getQuestionId).toList())
+                    .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
+        }
         List<ExamApiDtos.ResultItem> results = new ArrayList<>();
         for (ExamAttemptQuestion row : rows) {
             Question question = questions.get(row.getQuestionId());
@@ -165,6 +177,13 @@ public class ExamGradingService {
                 attempt.getStatus(), attempt.getScore(), attempt.getTotalScore(),
                 attempt.getOvertime() != null && attempt.getOvertime() == 1,
                 attempt.getElapsedSeconds(), attempt.getSubmittedAt(), results);
+    }
+
+    private ExamPaperQuestion gradingLink(ExamQuestionSnapshot snapshot) {
+        ExamPaperQuestion link = new ExamPaperQuestion();
+        link.setQuestionId(snapshot.questionId());
+        link.setScore(snapshot.maxScore());
+        return link;
     }
 
     /** One batched exam-grade call; null/missing entries degrade to zero-score verdicts. */
@@ -267,7 +286,6 @@ public class ExamGradingService {
         attempt.setElapsedSeconds(elapsedSeconds);
         attempt.setOvertime(overtime);
         attempt.setScore(total.setScale(2, RoundingMode.HALF_UP));
-        attempt.setTotalScore(paper.getTotalScore());
         attemptRepository.save(attempt);
 
         return new ExamApiDtos.SubmitResponse(

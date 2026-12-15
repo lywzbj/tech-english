@@ -26,6 +26,8 @@ import type {
   DictionaryTag,
   DictionaryTagAssignRequest,
   ExamDraftItem,
+  ExamEditableQuestion,
+  ExamQuestionContent,
   ExamImportDraft,
   ExamPaperDetail,
   ExamPaperRequest,
@@ -190,14 +192,27 @@ export const examsApi = {
   remove: (id: number) => http.delete(`/exams/${id}`).then(() => undefined),
   removeQuestion: (id: number, questionId: number) =>
     http.delete<ExamPaperDetail>(`/exams/${id}/questions/${questionId}`).then((r) => r.data),
-  /** Word → AI 抽题：多段调用模型，超时给足 5 分钟。 */
-  importDocx: (id: number, file: File) => {
+  editableQuestion: (id: number, questionId: number) =>
+    http
+      .get<ExamEditableQuestion>(`/exams/${id}/questions/${questionId}`)
+      .then((r) => r.data),
+  updateQuestion: (id: number, questionId: number, body: ExamQuestionContent) =>
+    http
+      .put<ExamPaperDetail>(`/exams/${id}/questions/${questionId}`, body, { timeout: 60_000 })
+      .then((r) => r.data),
+  /** Word / Markdown 文件 → AI 抽题：多段调用模型，超时给足 5 分钟。 */
+  importFile: (id: number, file: File) => {
     const form = new FormData()
     form.append('file', file)
     return http
-      .post<ExamImportDraft>(`/exams/${id}/import-docx`, form, { timeout: 300_000 })
+      .post<ExamImportDraft>(`/exams/${id}/import-file`, form, { timeout: 300_000 })
       .then((r) => r.data)
   },
+  /** 在线编写的 Markdown → AI 抽题（同样只返回草稿）。 */
+  importMarkdown: (id: number, markdown: string) =>
+    http
+      .post<ExamImportDraft>(`/exams/${id}/import-markdown`, { markdown }, { timeout: 300_000 })
+      .then((r) => r.data),
   saveQuestions: (id: number, questions: ExamDraftItem[]) =>
     http
       .post<ExamSaveResponse>(`/exams/${id}/questions`, { questions }, { timeout: 60_000 })

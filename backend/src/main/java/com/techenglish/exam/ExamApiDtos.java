@@ -30,6 +30,8 @@ public final class ExamApiDtos {
             String name,
             String tag,
             String tagLabel,
+            Long conceptNodeId,
+            String conceptName,
             Integer durationMinutes,
             BigDecimal totalScore,
             int questionCount,
@@ -45,6 +47,8 @@ public final class ExamApiDtos {
             String name,
             String tag,
             String tagLabel,
+            Long conceptNodeId,
+            String conceptName,
             Integer durationMinutes,
             BigDecimal totalScore,
             Instant createdAt,
@@ -74,11 +78,12 @@ public final class ExamApiDtos {
     ) {
     }
 
-    /** Create/update body: name, fixed tag, time limit in minutes. */
+    /** Create/update body: name, fixed tag, time limit and optional source concept node. */
     public record PaperRequest(
             @NotBlank @Size(max = 120) String name,
             @NotBlank String tag,
-            @NotNull @Min(1) @Max(480) Integer durationMinutes
+            @NotNull @Min(1) @Max(480) Integer durationMinutes,
+            Long conceptNodeId
     ) {
     }
 
@@ -109,6 +114,9 @@ public final class ExamApiDtos {
     ) {
     }
 
+    public record MarkdownImportRequest(@NotBlank String markdown) {
+    }
+
     /**
      * One draft item, or one item on the save request. {@code tempId} is a
      * client-side row id echoed back untouched. {@code warnings} lists
@@ -118,7 +126,7 @@ public final class ExamApiDtos {
      * <p>For composite types (CLOZE / READING) the passage rides in
      * {@code material}, the numbered sub-questions in {@code subQuestions}, and
      * {@code options}/{@code answer} stay empty — per-type presence rules are
-     * enforced in {@code ExamImportService.validate} (not by bean validation)
+     * enforced in {@code ExamQuestionContent.validate} (not by bean validation)
      * so the review page keeps seeing warnings instead of a flat 400.
      */
     public record DraftItem(
@@ -158,6 +166,33 @@ public final class ExamApiDtos {
     public record SaveResponse(
             PaperDetail paper,
             int added
+    ) {
+    }
+
+    /** Full saved-question content for the owner's edit form; never used by practice. */
+    public record EditableQuestion(
+            Long id,
+            String type,
+            String prompt,
+            List<String> options,
+            String answer,
+            String explanation,
+            BigDecimal score,
+            String material,
+            List<SubQuestion> subQuestions
+    ) {
+    }
+
+    /** In-place content update; the saved question's type is fixed. */
+    public record QuestionUpdateRequest(
+            @NotBlank String type,
+            String prompt,
+            List<String> options,
+            String answer,
+            String explanation,
+            @NotNull @DecimalMin("0.5") @DecimalMax("100") BigDecimal score,
+            String material,
+            List<SubQuestion> subQuestions
     ) {
     }
 

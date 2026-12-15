@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus, Tickets } from '@element-plus/icons-vue'
 import { examsApi } from '@/api'
+import ConceptNodeSelect from '@/components/concept/ConceptNodeSelect.vue'
 import { errorMessage } from '@/utils/error'
 import type { ExamPaperRequest, ExamPaperSummary, ExamTagOption } from '@/types/api'
 
@@ -15,7 +16,7 @@ const dialogOpen = ref(false)
 const saving = ref(false)
 const editingId = ref<number | null>(null)
 const formRef = ref()
-const form = reactive<ExamPaperRequest>({ name: '', tag: '', durationMinutes: 60 })
+const form = reactive<ExamPaperRequest>({ name: '', tag: '', durationMinutes: 60, conceptNodeId: null })
 
 const formRules = {
   name: [{ required: true, message: '请输入试卷名称', trigger: 'blur' }],
@@ -44,6 +45,7 @@ function openCreate() {
   form.name = ''
   form.tag = tagOptions.value[0]?.value ?? ''
   form.durationMinutes = 60
+  form.conceptNodeId = null
   dialogOpen.value = true
 }
 
@@ -52,6 +54,7 @@ function openEdit(paper: ExamPaperSummary) {
   form.name = paper.name
   form.tag = paper.tag
   form.durationMinutes = paper.durationMinutes
+  form.conceptNodeId = paper.conceptNodeId
   dialogOpen.value = true
 }
 
@@ -62,7 +65,7 @@ async function submitForm() {
   try {
     if (editingId.value == null) {
       await examsApi.create({ ...form })
-      ElMessage.success('试卷已创建，去详情页导入 Word 题目')
+      ElMessage.success('试卷已创建，去详情页导入或新增题目')
     } else {
       await examsApi.update(editingId.value, { ...form })
       ElMessage.success('试卷已更新')
@@ -99,7 +102,7 @@ onMounted(load)
       <div>
         <p class="eyebrow">EXAM PAPERS</p>
         <h1>试卷</h1>
-        <p>上传 Word 试卷 → AI 抽题审核 → 限时做题 → 客观题自动判分、写作题 AI 评分。</p>
+        <p>导入 Word / Markdown 或手动录题 → AI 草稿审核 → 限时做题 → 客观题自动判分、写作题 AI 评分。</p>
       </div>
       <el-button type="primary" :icon="Plus" @click="openCreate">新建试卷</el-button>
     </header>
@@ -124,6 +127,13 @@ onMounted(load)
       <el-table-column prop="tagLabel" label="标签" width="110">
         <template #default="{ row }">
           <span class="pill">{{ row.tagLabel }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="概念知识" min-width="150" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span v-if="row.conceptName">{{ row.conceptName }}</span>
+          <span v-else-if="row.conceptNodeId" class="muted-text">知识点已删除</span>
+          <span v-else class="muted-text">—</span>
         </template>
       </el-table-column>
       <el-table-column label="题量 / 总分" width="130">
@@ -161,7 +171,7 @@ onMounted(load)
     </el-table>
 
     <el-dialog v-model="dialogOpen" :title="dialogTitle" width="460px">
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="88px">
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="96px">
         <el-form-item label="试卷名称" prop="name">
           <el-input v-model="form.name" maxlength="120" placeholder="如：Unit 5 阶段测试" />
         </el-form-item>
@@ -169,6 +179,9 @@ onMounted(load)
           <el-select v-model="form.tag" placeholder="选择题型标签" class="full-width">
             <el-option v-for="tag in tagOptions" :key="tag.value" :label="tag.label" :value="tag.value" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="概念知识点" prop="conceptNodeId">
+          <ConceptNodeSelect v-model="form.conceptNodeId" placeholder="选择来源概念知识点（可不选）" />
         </el-form-item>
         <el-form-item label="做题时间" prop="durationMinutes">
           <el-input-number v-model="form.durationMinutes" :min="1" :max="480" :step="5" />

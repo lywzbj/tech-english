@@ -43,3 +43,24 @@ export function buildParentOptions(root: ConceptTreeNode, excludeId?: number): C
   const option = walk(root)
   return option ? [option] : []
 }
+
+export interface ConceptSelectOption {
+  id: number
+  name: string
+  nodeType: ConceptTreeNode['nodeType']
+  /** 只有知识节点可作为试卷来源，根节点和目录仅用于展开导航。 */
+  disabled: boolean
+  children: ConceptSelectOption[]
+}
+
+/** Options for the exam paper's "来源概念知识点" tree-select. */
+export function buildConceptSelectOptions(root: ConceptTreeNode): ConceptSelectOption[] {
+  const walk = (node: ConceptTreeNode): ConceptSelectOption => ({
+    id: node.id,
+    name: node.name,
+    nodeType: node.nodeType,
+    disabled: node.nodeType !== 'KNOWLEDGE',
+    children: node.children.map(walk),
+  })
+  return [walk(root)]
+}

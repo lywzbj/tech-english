@@ -51,9 +51,11 @@ class ExamGradingServiceTest {
     private final AiGateway aiGateway = mock(AiGateway.class);
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final TransactionTemplate transactionTemplate = passThroughTransactions();
+    private final ExamAttemptSnapshotService snapshotService = new ExamAttemptSnapshotService(
+            attemptRepository, attemptQuestionRepository, linkRepository, questionRepository, objectMapper);
 
     private final ExamGradingService service = new ExamGradingService(attemptRepository,
-            attemptQuestionRepository, paperRepository, linkRepository, questionRepository,
+            attemptQuestionRepository, paperRepository, snapshotService, questionRepository,
             questionAttemptRepository, aiGateway, objectMapper, transactionTemplate);
 
     @SuppressWarnings("unchecked")
@@ -260,6 +262,27 @@ class ExamGradingServiceTest {
                         new ExamApiDtos.SubmitRequest(List.of())),
                 ApiException.class);
         assertThat(ex.getCode()).isEqualTo("EXAM_ALREADY_SUBMITTED");
+    }
+
+    @Test
+    void gradingUsesTheStartSnapshotAfterTheLiveQuestionIsEdited() throws Exception {
+        stubAttempt(30, 60);
+        attempt.setQuestionSnapshotJson(objectMapper.writeValueAsString(List.of(
+                new ExamQuestionSnapshot(1L, "exam-old", "MCQ", "Old prompt: The service ___ down.",
+                        List.of("went", "goes"), "went", "old explanation", null, List.of(),
+                        new BigDecimal("2")))));
+        // 原地修改后的当前试卷已经换了题干和答案，但本次作答仍按开考快照判分。
+        Question edited = bankQuestion(1L, "exam-old", "MCQ", "New prompt: The service ___ down.",
+                "[\"went\",\"goes\"]", "goes");
+        stubPaperWith(edited);
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(new ExamApiDtos.AnswerItem(1L, "went"))));
+
+        ExamApiDtos.ResultItem result = response.results().get(0);
+        assertThat(result.correct()).isTrue();
+        assertThat(result.prompt()).isEqualTo("Old prompt: The service ___ down.");
+        assertThat(result.correctAnswer()).isEqualTo("went");
     }
 
     /* ---- fixtures ---- */
