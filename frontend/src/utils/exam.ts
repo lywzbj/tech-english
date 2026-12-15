@@ -18,6 +18,40 @@ export function examTypeLabel(type: string): string {
   return EXAM_TYPE_LABELS[type] ?? type
 }
 
+export interface ExamTypeGroup<T> {
+  type: string
+  label: string
+  /** 保留题目在原列表中的序号，聚合后仍按原题号展示。 */
+  items: Array<{ item: T; index: number }>
+  wrongCount: number
+}
+
+/**
+ * 按题型聚合题目/判分结果，分组顺序取题型首次出现的顺序。
+ * `isWrong` 用于统计错题数（详情页只看分布时可省略）。
+ */
+export function groupByExamType<T extends { type: string }>(
+  items: T[],
+  isWrong: (item: T) => boolean = () => false,
+): ExamTypeGroup<T>[] {
+  const groups = new Map<string, ExamTypeGroup<T>>()
+  items.forEach((item, index) => {
+    let group = groups.get(item.type)
+    if (!group) {
+      group = {
+        type: item.type,
+        label: examTypeLabel(item.type),
+        items: [],
+        wrongCount: 0,
+      }
+      groups.set(item.type, group)
+    }
+    group.items.push({ item, index })
+    if (isWrong(item)) group.wrongCount += 1
+  })
+  return [...groups.values()]
+}
+
 /** 选项即答案的题型走 QuestionChoice 渲染与回顾。 */
 export function isChoiceType(type: string): boolean {
   return type === 'MCQ' || type === 'TRUE_FALSE'

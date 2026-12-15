@@ -25,8 +25,11 @@ import type {
   DictionarySuggestResponse,
   DictionaryTag,
   DictionaryTagAssignRequest,
+  ExamAnswerItem,
   ExamDraftItem,
   ExamEditableQuestion,
+  ExamMode,
+  ExamProgressRequest,
   ExamQuestionContent,
   ExamImportDraft,
   ExamPaperDetail,
@@ -213,13 +216,35 @@ export const examsApi = {
     http
       .post<ExamImportDraft>(`/exams/${id}/import-markdown`, { markdown }, { timeout: 300_000 })
       .then((r) => r.data),
+  /** 下载后端生成的 Excel 题目导入模板。 */
+  downloadExcelTemplate: () =>
+    http
+      .get<Blob>('/exams/import-template', { responseType: 'blob', timeout: 60_000 })
+      .then((r) => r.data),
+  /** Excel 直接解析为题目草稿（不调用 AI）；有校验错误时以 400 + errors 返回。 */
+  importExcel: (id: number, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return http
+      .post<ExamImportDraft>(`/exams/${id}/import-excel`, form, { timeout: 120_000 })
+      .then((r) => r.data)
+  },
   saveQuestions: (id: number, questions: ExamDraftItem[]) =>
     http
       .post<ExamSaveResponse>(`/exams/${id}/questions`, { questions }, { timeout: 60_000 })
       .then((r) => r.data),
-  start: (id: number) => http.post<ExamStartResponse>(`/exams/${id}/start`, null).then((r) => r.data),
+  start: (id: number, mode: ExamMode) =>
+    http
+      .post<ExamStartResponse>(`/exams/${id}/start`, null, { params: { mode } })
+      .then((r) => r.data),
+  /** 练习模式保存作答进度与当前题号，下次可续做。 */
+  saveProgress: (attemptId: number, body: ExamProgressRequest) =>
+    http.put<void>(`/exams/attempts/${attemptId}/progress`, body).then(() => undefined),
+  /** 考试模式中途返回：放弃本次作答且不保留快照。 */
+  abandonAttempt: (attemptId: number) =>
+    http.post<void>(`/exams/attempts/${attemptId}/abandon`).then(() => undefined),
   /** 提交后主观题由 AI 评分，超时同样放宽。 */
-  submit: (attemptId: number, answers: { questionId: number; answer: string }[]) =>
+  submit: (attemptId: number, answers: ExamAnswerItem[]) =>
     http
       .post<ExamSubmitResponse>(`/exams/attempts/${attemptId}/submit`, { answers }, { timeout: 180_000 })
       .then((r) => r.data),

@@ -1,5 +1,6 @@
 package com.techenglish.exam;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.techenglish.common.ApiException;
 import com.techenglish.concept.ConceptNode;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 
@@ -120,8 +122,231 @@ class ExamPaperServiceTest {
         verify(conceptNodeRepository, never()).findAllById(anyIterable());
     }
 
+    @Test
+    void practiceStartCreatesAnUnlimitedAttempt() {
+        ExamPaper paper = paper();
+        paper.setTotalScore(new BigDecimal("5"));
+        when(paperRepository.findByIdAndUserIdAndDeleted(PAPER_ID, USER_ID, 0))
+                .thenReturn(Optional.of(paper));
+        stubLinkAndSnapshots();
+        when(attemptRepository
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(PAPER_ID, USER_ID, 0))
+                .thenReturn(List.of());
+        when(attemptRepository.save(any(ExamAttempt.class))).thenAnswer(invocation -> {
+            ExamAttempt attempt = invocation.getArgument(0);
+            if (attempt.getId() == null) {
+                attempt.setId(200L);
+            }
+            return attempt;
+        });
+
+        ExamApiDtos.StartResponse response = service.start(USER_ID, PAPER_ID, "practice");
+
+        assertThat(response.attemptId()).isEqualTo(200L);
+        assertThat(response.mode()).isEqualTo(ExamAttempt.MODE_PRACTICE);
+        assertThat(response.deadline()).isNull();
+        assertThat(response.resumed()).isFalse();
+        assertThat(response.questions()).hasSize(1);
+        assertThat(response.savedAnswers()).isEmpty();
+        assertThat(response.lastQuestionIndex()).isZero();
+
+        var captor = org.mockito.ArgumentCaptor.forClass(ExamAttempt.class);
+        verify(attemptRepository).save(captor.capture());
+        ExamAttempt saved = captor.getValue();
+        assertThat(saved.getMode()).isEqualTo(ExamAttempt.MODE_PRACTICE);
+        assertThat(saved.getStatus()).isEqualTo(ExamAttempt.STATUS_IN_PROGRESS);
+        assertThat(saved.getQuestionSnapshotJson()).isEqualTo("snapshots");
+    }
+
+    @Test
+    void practiceStartResumesExistingAttemptWithSavedProgress() {
+        ExamPaper paper = paper();
+        paper.setTotalScore(new BigDecimal("5"));
+        when(paperRepository.findByIdAndUserIdAndDeleted(PAPER_ID, USER_ID, 0))
+                .thenReturn(Optional.of(paper));
+        ExamAttempt existing = new ExamAttempt();
+        existing.setId(200L);
+        existing.setUserId(USER_ID);
+        existing.setExamPaperId(PAPER_ID);
+        existing.setMode(ExamAttempt.MODE_PRACTICE);
+        existing.setStatus(ExamAttempt.STATUS_IN_PROGRESS);
+        existing.setStartedAt(Instant.now().minus(1, ChronoUnit.HOURS));
+        existing.setTotalScore(new BigDecimal("5"));
+        existing.setQuestionSnapshotJson("snapshots");
+        existing.setProgressJson(
+                "{\"answers\":[{\"questionId\":1,\"answer\":\"saved answer\"}],\"lastQuestionIndex\":1}");
+        when(attemptRepository
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(PAPER_ID, USER_ID, 0))
+                .thenReturn(List.of(existing));
+        when(snapshotService.read(existing)).thenReturn(List.of(snapshot()));
+
+        ExamApiDtos.StartResponse response = service.start(USER_ID, PAPER_ID, "PRACTICE");
+
+        assertThat(response.attemptId()).isEqualTo(200L);
+        assertThat(response.mode()).isEqualTo(ExamAttempt.MODE_PRACTICE);
+        assertThat(response.resumed()).isTrue();
+        assertThat(response.deadline()).isNull();
+        assertThat(response.savedAnswers()).singleElement().satisfies(answer -> {
+            assertThat(answer.questionId()).isEqualTo(1L);
+            assertThat(answer.answer()).isEqualTo("saved answer");
+        });
+        assertThat(response.lastQuestionIndex()).isEqualTo(1);
+        verify(attemptRepository, never()).save(any(ExamAttempt.class));
+    }
+
+    @Test
+    void examStartDiscardsStaleInProgressExamButKeepsPractice() {
+        ExamPaper paper = paper();
+        paper.setTotalScore(new BigDecimal("5"));
+        when(paperRepository.findByIdAndUserIdAndDeleted(PAPER_ID, USER_ID, 0))
+                .thenReturn(Optional.of(paper));
+        ExamAttempt staleExam = attempt(300L, ExamAttempt.MODE_EXAM, ExamAttempt.STATUS_IN_PROGRESS);
+        staleExam.setQuestionSnapshotJson("old exam snapshot");
+        ExamAttempt activePractice = attempt(301L, ExamAttempt.MODE_PRACTICE, ExamAttempt.STATUS_IN_PROGRESS);
+        when(attemptRepository
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(PAPER_ID, USER_ID, 0))
+                .thenReturn(List.of(staleExam, activePractice));
+        stubLinkAndSnapshots();
+        when(attemptRepository.save(any(ExamAttempt.class))).thenAnswer(invocation -> {
+            ExamAttempt attempt = invocation.getArgument(0);
+            if (attempt.getId() == null) {
+                attempt.setId(400L);
+            }
+            return attempt;
+        });
+
+        ExamApiDtos.StartResponse response = service.start(USER_ID, PAPER_ID, "EXAM");
+
+        assertThat(staleExam.getDeleted()).isEqualTo(1);
+        assertThat(staleExam.getQuestionSnapshotJson()).isNull();
+        assertThat(activePractice.getDeleted()).isZero();
+        assertThat(response.attemptId()).isEqualTo(400L);
+        assertThat(response.mode()).isEqualTo(ExamAttempt.MODE_EXAM);
+        assertThat(response.deadline()).isNotNull();
+    }
+
+    @Test
+    void saveProgressPersistsOnlyKnownQuestionsAndClampsIndex() throws Exception {
+        ExamPaper paper = paper();
+        ExamAttempt attempt = attempt(200L, ExamAttempt.MODE_PRACTICE, ExamAttempt.STATUS_IN_PROGRESS);
+        when(attemptRepository.findByIdAndUserIdAndDeleted(200L, USER_ID, 0))
+                .thenReturn(Optional.of(attempt));
+        when(snapshotService.read(attempt)).thenReturn(List.of(
+                snapshot(1L), snapshot(2L)));
+
+        service.saveProgress(USER_ID, 200L, new ExamApiDtos.SaveProgressRequest(List.of(
+                new ExamApiDtos.AnswerItem(1L, "first"),
+                new ExamApiDtos.AnswerItem(99L, "unknown"),
+                new ExamApiDtos.AnswerItem(2L, null)), 9));
+
+        verify(attemptRepository).save(attempt);
+        JsonNode progress = new ObjectMapper().readTree(attempt.getProgressJson());
+        assertThat(progress.get("lastQuestionIndex").asInt()).isEqualTo(1);
+        assertThat(progress.get("answers")).hasSize(2);
+        assertThat(progress.get("answers").get(0).get("questionId").asLong()).isEqualTo(1L);
+        assertThat(progress.get("answers").get(0).get("answer").asText()).isEqualTo("first");
+        assertThat(progress.get("answers").get(1).get("answer").asText()).isEmpty();
+    }
+
+    @Test
+    void saveProgressIsRejectedForExamAttempts() {
+        ExamAttempt attempt = attempt(200L, ExamAttempt.MODE_EXAM, ExamAttempt.STATUS_IN_PROGRESS);
+        when(attemptRepository.findByIdAndUserIdAndDeleted(200L, USER_ID, 0))
+                .thenReturn(Optional.of(attempt));
+
+        ApiException ex = catchThrowableOfType(
+                () -> service.saveProgress(USER_ID, 200L,
+                        new ExamApiDtos.SaveProgressRequest(List.of(), 0)), ApiException.class);
+
+        assertThat(ex.getCode()).isEqualTo("EXAM_NOT_PRACTICE");
+        verify(attemptRepository, never()).save(any(ExamAttempt.class));
+    }
+
+    @Test
+    void abandonClearsOnlyUnsubmittedExamAttempts() {
+        ExamAttempt exam = attempt(200L, ExamAttempt.MODE_EXAM, ExamAttempt.STATUS_IN_PROGRESS);
+        exam.setQuestionSnapshotJson("snapshot");
+        when(attemptRepository.findByIdAndUserIdAndDeleted(200L, USER_ID, 0))
+                .thenReturn(Optional.of(exam));
+
+        service.abandon(USER_ID, 200L);
+
+        assertThat(exam.getDeleted()).isEqualTo(1);
+        assertThat(exam.getQuestionSnapshotJson()).isNull();
+        verify(attemptRepository).save(exam);
+
+        ExamAttempt practice = attempt(201L, ExamAttempt.MODE_PRACTICE, ExamAttempt.STATUS_IN_PROGRESS);
+        when(attemptRepository.findByIdAndUserIdAndDeleted(201L, USER_ID, 0))
+                .thenReturn(Optional.of(practice));
+        service.abandon(USER_ID, 201L);
+        assertThat(practice.getDeleted()).isZero();
+        verify(attemptRepository, never()).save(practice);
+
+        ExamAttempt submitted = attempt(202L, ExamAttempt.MODE_EXAM, ExamAttempt.STATUS_SUBMITTED);
+        when(attemptRepository.findByIdAndUserIdAndDeleted(202L, USER_ID, 0))
+                .thenReturn(Optional.of(submitted));
+        service.abandon(USER_ID, 202L);
+        assertThat(submitted.getDeleted()).isZero();
+        verify(attemptRepository, never()).save(submitted);
+    }
+
+    @Test
+    void detailShowsOnlySubmittedAttemptsWithTheirMode() {
+        ExamPaper paper = paper();
+        when(paperRepository.findByIdAndUserIdAndDeleted(PAPER_ID, USER_ID, 0))
+                .thenReturn(Optional.of(paper));
+        when(linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(PAPER_ID, 0))
+                .thenReturn(List.of());
+        ExamAttempt inProgress = attempt(200L, ExamAttempt.MODE_PRACTICE, ExamAttempt.STATUS_IN_PROGRESS);
+        ExamAttempt submitted = attempt(201L, ExamAttempt.MODE_EXAM, ExamAttempt.STATUS_SUBMITTED);
+        submitted.setSubmittedAt(Instant.now());
+        submitted.setScore(new BigDecimal("4"));
+        when(attemptRepository
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(PAPER_ID, USER_ID, 0))
+                .thenReturn(List.of(inProgress, submitted));
+
+        ExamApiDtos.PaperDetail detail = service.detail(USER_ID, PAPER_ID);
+
+        assertThat(detail.attempts()).singleElement().satisfies(summary -> {
+            assertThat(summary.id()).isEqualTo(201L);
+            assertThat(summary.mode()).isEqualTo(ExamAttempt.MODE_EXAM);
+        });
+    }
+
     private ExamApiDtos.PaperRequest request(Long conceptNodeId) {
         return new ExamApiDtos.PaperRequest("Unit 5", "UNIT", 60, conceptNodeId);
+    }
+
+    private void stubLinkAndSnapshots() {
+        ExamPaperQuestion link = new ExamPaperQuestion();
+        link.setExamPaperId(PAPER_ID);
+        link.setQuestionId(1L);
+        link.setScore(new BigDecimal("5"));
+        when(linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(PAPER_ID, 0))
+                .thenReturn(List.of(link));
+        when(snapshotService.snapshotsForLinks(any())).thenReturn(List.of(snapshot()));
+        when(snapshotService.serialize(any())).thenReturn("snapshots");
+    }
+
+    private static ExamAttempt attempt(Long id, String mode, String status) {
+        ExamAttempt attempt = new ExamAttempt();
+        attempt.setId(id);
+        attempt.setUserId(USER_ID);
+        attempt.setExamPaperId(PAPER_ID);
+        attempt.setMode(mode);
+        attempt.setStatus(status);
+        attempt.setStartedAt(Instant.now());
+        attempt.setTotalScore(new BigDecimal("5"));
+        return attempt;
+    }
+
+    private static ExamQuestionSnapshot snapshot() {
+        return snapshot(1L);
+    }
+
+    private static ExamQuestionSnapshot snapshot(Long questionId) {
+        return new ExamQuestionSnapshot(questionId, "exam-q" + questionId, "MCQ", "Question " + questionId,
+                List.of("a", "b"), "a", "", null, List.of(), new BigDecimal("5"));
     }
 
     private ExamPaper paper() {

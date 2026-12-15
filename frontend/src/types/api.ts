@@ -993,11 +993,19 @@ export interface ExamSubQuestionDraft {
   score: number
 }
 
+export type ExamMode = 'PRACTICE' | 'EXAM'
+
+export interface ExamAnswerItem {
+  questionId: number
+  answer: string
+}
+
 export interface ExamAttemptSummary {
   id: number
   startedAt: string
   submittedAt: string | null
   status: string
+  mode: ExamMode
   score: number | null
   totalScore: number
   overtime: boolean
@@ -1059,6 +1067,20 @@ export interface ExamImportDraft {
   questions: ExamDraftItem[]
 }
 
+/** Excel 导入校验返回的一处问题；工作表级问题可能没有 row/column。 */
+export interface ExamExcelImportError {
+  sheet: string
+  row?: number | null
+  column?: string | null
+  message: string
+}
+
+export interface ExamExcelImportFailure {
+  code: string
+  message: string
+  errors: ExamExcelImportError[]
+}
+
 export interface ExamSaveResponse {
   paper: ExamPaperDetail
   added: number
@@ -1079,11 +1101,21 @@ export interface ExamStartResponse {
   paperId: number
   paperName: string
   tagLabel: string
+  mode: ExamMode
   durationMinutes: number
   totalScore: number
   startedAt: string
-  deadline: string
+  /** 练习模式无截止时间 */
+  deadline?: string | null
+  resumed: boolean
+  savedAnswers: ExamAnswerItem[]
+  lastQuestionIndex: number
   questions: ExamStartQuestion[]
+}
+
+export interface ExamProgressRequest {
+  answers: ExamAnswerItem[]
+  lastQuestionIndex: number
 }
 
 export interface ExamResultItem {
@@ -1121,6 +1153,7 @@ export interface ExamSubmitResponse {
   paperName: string
   tagLabel: string
   status: string
+  mode: ExamMode
   score: number
   totalScore: number
   overtime: boolean

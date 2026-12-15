@@ -1,21 +1,34 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Grid } from '@element-plus/icons-vue'
 import QuestionChoice from '@/components/question/QuestionChoice.vue'
 import QuestionComposite from '@/components/question/QuestionComposite.vue'
 import QuestionOpen from '@/components/question/QuestionOpen.vue'
 import ExamResultPanel from '@/components/exam/ExamResultPanel.vue'
+import ContentDrawer from '@/components/common/ContentDrawer.vue'
 import WordCollectToolbar from '@/components/common/WordCollectToolbar.vue'
 import { examsApi } from '@/api'
 import { errorMessage } from '@/utils/error'
 import { examTypeLabel, fmtClock, isChoiceType, isCompositeType } from '@/utils/exam'
-import type { ExamStartQuestion, ExamStartResponse, ExamSubmitResponse } from '@/types/api'
+import type {
+  ExamMode,
+  ExamProgressRequest,
+  ExamStartQuestion,
+  ExamStartResponse,
+  ExamSubmitResponse,
+} from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
 
 const paperId = computed(() => Number(route.params.id))
+const mode = computed<ExamMode>(() =>
+  String(route.query.mode ?? '').toLowerCase() === 'practice' ? 'PRACTICE' : 'EXAM',
+)
+const isPractice = computed(() => mode.value === 'PRACTICE')
+
 const started = ref<ExamStartResponse | null>(null)
 const loading = ref(true)
 const errorText = ref('')
@@ -23,12 +36,13 @@ const submitting = ref(false)
 const autoSubmitted = ref(false)
 const result = ref<ExamSubmitResponse | null>(null)
 const focusIndex = ref(0)
+const mapOpen = ref(false)
 const answers = reactive<Record<number, string>>({})
 /** 题干/材料/选项里的选词收生词：只收词，不查词、不展示释义。 */
 const pageRoot = ref<HTMLElement | null>(null)
 const vocabSource = computed(() => (started.value?.paperName ?? '').slice(0, 120))
 
-/* ---- 倒计时：以服务端 deadline 为准，本地每秒刷新，归零自动交卷 ---- */
+/* ---- 倒计时：仅考试模式；以服务端 deadline 为准，归零自动交卷 ---- */
 const remainingSeconds = ref(0)
 let ticker: ReturnType<typeof setInterval> | null = null
 
@@ -43,6 +57,10 @@ const answeredCount = computed(() =>
 const allAnswered = computed(
   () => Boolean(started.value) && answeredCount.value === started.value?.questions.length,
 )
+const progressPercent = computed(() => {
+  if (!started.value || started.value.questions.length === 0) return 0
+  return Math.round((answeredCount.value / started.value.questions.length) * 100)
+})
 
 function stopTicker() {
   if (ticker) {
@@ -53,7 +71,7 @@ function stopTicker() {
 
 function startTicker() {
   stopTicker()
-  if (!started.value) return
+  if (!started.value || isPractice.value || !started.value.deadline) return
   const deadline = new Date(started.value.deadline).getTime()
   const tick = () => {
     remainingSeconds.value = Math.max(0, Math.round((deadline - Date.now()) / 1000))
@@ -70,25 +88,131 @@ function startTicker() {
   ticker = setInterval(tick, 1000)
 }
 
+/* ---- 练习模式：本地节流自动保存，返回/离开页面时强制落盘 ---- */
+type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+const saveState = ref<SaveState>('idle')
+const saveLabel = computed(() => {
+  if (!isPractice.value) return ''
+  if (saveState.value === 'saving') return '正在保存进度…'
+  if (saveState.value === 'error') return '进度保存失败，请检查网络'
+  if (saveState.value === 'saved') return '进度已保存，下次可继续练习'
+  return '自动保存进度'
+})
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let saveChain: Promise<void> = Promise.resolve()
+let saveDirty = false
+let restoring = false
+let leavingHandled = false
+let disposed = false
+
+function clearSaveTimer() {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+}
+
+function activePracticeAttemptId(): number | null {
+  if (!started.value || result.value || !isPractice.value) return null
+  return started.value.attemptId
+}
+
+function captureProgress(): ExamProgressRequest | null {
+  if (!started.value) return null
+  return {
+    answers: started.value.questions.map((question) => ({
+      questionId: question.id,
+      answer: answers[question.id] ?? '',
+    })),
+    lastQuestionIndex: focusIndex.value,
+  }
+}
+
+function scheduleSave() {
+  if (restoring || activePracticeAttemptId() == null) return
+  saveDirty = true
+  saveState.value = 'saving'
+  clearSaveTimer()
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    void queueProgressSave()
+  }, 600)
+}
+
+function queueProgressSave(): Promise<void> {
+  const attemptId = activePracticeAttemptId()
+  if (attemptId == null || !saveDirty) return saveChain
+  const payload = captureProgress()
+  if (!payload) return saveChain
+  saveDirty = false
+  saveChain = saveChain
+    .catch(() => undefined)
+    .then(async () => {
+      if (result.value || started.value?.attemptId !== attemptId) return
+      try {
+        await examsApi.saveProgress(attemptId, payload)
+        if (!saveDirty) saveState.value = 'saved'
+      } catch {
+        if (!result.value && started.value?.attemptId === attemptId) {
+          saveDirty = true
+          saveState.value = 'error'
+        }
+      }
+    })
+  return saveChain
+}
+
+async function flushProgressSave(): Promise<boolean> {
+  clearSaveTimer()
+  if (activePracticeAttemptId() == null) return true
+  saveDirty = true
+  await queueProgressSave()
+  return saveState.value !== 'error'
+}
+
 async function begin() {
+  restoring = true
   loading.value = true
   errorText.value = ''
   result.value = null
   autoSubmitted.value = false
   focusIndex.value = 0
+  mapOpen.value = false
   stopTicker()
+  clearSaveTimer()
+  saveState.value = 'idle'
+  saveDirty = false
+  leavingHandled = false
   Object.keys(answers).forEach((key) => delete answers[Number(key)])
   try {
-    started.value = await examsApi.start(paperId.value)
-    started.value.questions.forEach((question) => {
+    const response = await examsApi.start(paperId.value, mode.value)
+    if (disposed || leavingHandled) {
+      if (mode.value === 'EXAM') {
+        void examsApi.abandonAttempt(response.attemptId).catch(() => undefined)
+      }
+      return
+    }
+    started.value = response
+    response.questions.forEach((question) => {
       answers[question.id] = ''
     })
-    startTicker()
+    for (const saved of response.savedAnswers ?? []) {
+      if (saved.questionId in answers) answers[saved.questionId] = saved.answer ?? ''
+    }
+    const maxIndex = Math.max(0, response.questions.length - 1)
+    focusIndex.value = Math.min(Math.max(response.lastQuestionIndex ?? 0, 0), maxIndex)
+    if (response.resumed) {
+      saveState.value = 'saved'
+      ElMessage.info('已恢复上次练习进度')
+    }
+    if (mode.value === 'EXAM') startTicker()
   } catch (err) {
     errorText.value = errorMessage(err, '开始作答失败')
     started.value = null
   } finally {
     loading.value = false
+    await nextTick()
+    restoring = false
   }
 }
 
@@ -106,11 +230,35 @@ async function submit() {
       answer: (answers[question.id] ?? '').trim(),
     }))
     result.value = await examsApi.submit(started.value.attemptId, body)
+    clearSaveTimer()
+    saveDirty = false
+    mapOpen.value = false
   } catch (err) {
     ElMessage.error(errorMessage(err, '提交失败'))
-    startTicker() // 时间还没走完的话允许继续作答
+    if (mode.value === 'EXAM') startTicker() // 时间还没走完的话允许继续作答
   } finally {
     submitting.value = false
+  }
+}
+
+async function leaveSitting() {
+  stopTicker()
+  clearSaveTimer()
+  if (!started.value || result.value) return
+  if (isPractice.value) {
+    const saved = await flushProgressSave()
+    if (saved) {
+      ElMessage.success('练习进度已保存，下次可继续')
+    } else {
+      ElMessage.warning('练习进度保存失败，请检查网络后重试')
+    }
+    return
+  }
+  const attemptId = started.value.attemptId
+  try {
+    await examsApi.abandonAttempt(attemptId)
+  } catch {
+    // 清理失败不影响返回；下次开考会清理同一试卷遗留的进行中考试。
   }
 }
 
@@ -137,17 +285,40 @@ function answerPlaceholder(type: string): string {
   return '用英语写出你的答案…'
 }
 
-watch(paperId, (id) => {
-  if (id) void begin()
-}, { immediate: true })
+watch(
+  [paperId, mode],
+  ([id]) => {
+    if (leavingHandled) return
+    if (Number.isFinite(id) && id > 0) void begin()
+  },
+  { immediate: true },
+)
 
-onBeforeUnmount(stopTicker)
+watch(answers, scheduleSave, { deep: true })
+watch(focusIndex, scheduleSave)
+
+onBeforeRouteLeave(async () => {
+  if (leavingHandled) return
+  leavingHandled = true
+  await leaveSitting()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  stopTicker()
+  clearSaveTimer()
+})
 </script>
 
 <template>
   <div ref="pageRoot" class="page practice-page">
     <div class="practice-topbar">
-      <button type="button" class="back-link" @click="router.push(`/exams/${paperId}`)">
+      <button
+        type="button"
+        class="back-link"
+        :disabled="submitting"
+        @click="router.push(`/exams/${paperId}`)"
+      >
         ← 返回试卷
       </button>
     </div>
@@ -169,12 +340,19 @@ onBeforeUnmount(stopTicker)
         <div>
           <div class="practice-tags">
             <span class="pill green">{{ started.tagLabel }}</span>
+            <span class="pill" :class="isPractice ? '' : 'amber'">
+              {{ isPractice ? '练习模式' : '考试模式' }}
+            </span>
             <span class="pill amber">{{ started.questions.length }} 题 · {{ started.totalScore }} 分</span>
           </div>
           <h1>{{ started.paperName }}</h1>
           <p v-if="autoSubmitted" class="overtime-note">超时自动交卷，本题卷按已提交内容判分。</p>
         </div>
-        <div class="countdown" :class="result ? '' : countdownClass">
+        <div v-if="isPractice" class="countdown practice-clock">
+          <span>练习模式</span>
+          <strong>{{ result ? '已完成' : '不限时' }}</strong>
+        </div>
+        <div v-else class="countdown" :class="result ? '' : countdownClass">
           <span>{{ result ? '本次用时' : '剩余时间' }}</span>
           <strong>{{ result?.elapsedSeconds != null ? fmtClock(result.elapsedSeconds) : fmtClock(remainingSeconds) }}</strong>
         </div>
@@ -184,25 +362,16 @@ onBeforeUnmount(stopTicker)
         <div class="result-actions">
           <el-button @click="router.push(`/exams/${paperId}`)">返回试卷</el-button>
           <el-button @click="router.push(`/exams`)">试卷列表</el-button>
-          <el-button type="primary" @click="begin">再考一次</el-button>
+          <el-button type="primary" @click="begin">
+            {{ isPractice ? '再练一次' : '再考一次' }}
+          </el-button>
         </div>
       </ExamResultPanel>
 
       <template v-else>
         <div class="focus-bar card">
           <div class="answered-chip">{{ answeredCount }} / {{ started.questions.length }} 已作答</div>
-          <div class="focus-nav">
-            <el-button plain size="small" :disabled="focusIndex === 0" @click="step(-1)">上一题</el-button>
-            <span>第 {{ focusIndex + 1 }} 题 · 共 {{ started.questions.length }} 题</span>
-            <el-button
-              plain
-              size="small"
-              :disabled="focusIndex >= started.questions.length - 1"
-              @click="step(1)"
-            >
-              下一题
-            </el-button>
-          </div>
+          <div v-if="isPractice" class="save-state" :class="saveState">{{ saveLabel }}</div>
         </div>
 
         <div v-if="currentQuestion" class="focus-question card">
@@ -247,29 +416,79 @@ onBeforeUnmount(stopTicker)
           </QuestionOpen>
         </div>
 
-        <div class="question-map card">
-          <button
-            v-for="(question, i) in started.questions"
-            :key="question.id"
-            type="button"
-            class="map-dot"
-            :class="{ answered: (answers[question.id] ?? '').trim(), active: i === focusIndex }"
-            :title="`第 ${i + 1} 题`"
-            @click="focusIndex = i"
+        <div class="focus-nav">
+          <el-button plain size="small" :disabled="focusIndex === 0" @click="step(-1)">上一题</el-button>
+          <span>第 {{ focusIndex + 1 }} 题 · 共 {{ started.questions.length }} 题</span>
+          <el-button
+            plain
+            size="small"
+            :disabled="focusIndex >= started.questions.length - 1"
+            @click="step(1)"
           >
-            {{ i + 1 }}
-          </button>
+            下一题
+          </el-button>
         </div>
 
         <div class="submit-bar">
           <div>
             <strong>{{ allAnswered ? '可以交卷了' : '还有题目未作答' }}</strong>
-            <span>倒计时归零会自动交卷；写作题由 AI 评分，可能要多等几秒。</span>
+            <span v-if="isPractice">
+              不限时作答，中途返回会自动保存进度，下次可继续；写作题由 AI 评分，可能要多等几秒。
+            </span>
+            <span v-else>倒计时归零会自动交卷；写作题由 AI 评分，可能要多等几秒。</span>
           </div>
           <el-button type="primary" size="large" :loading="submitting" @click="submit">
             交卷
           </el-button>
         </div>
+
+        <Teleport to="body">
+          <div v-if="!mapOpen" class="side-tabs">
+            <button type="button" class="side-tab" title="打开答题卡" @click="mapOpen = true">
+              <el-icon><Grid /></el-icon>
+              <span>答题卡</span>
+              <em>{{ answeredCount }}/{{ started.questions.length }}</em>
+            </button>
+          </div>
+        </Teleport>
+
+        <ContentDrawer
+          v-model="mapOpen"
+          title="答题卡"
+          eyebrow="QUESTION MAP"
+          direction="rtl"
+          size="min(320px, 86vw)"
+        >
+          <div class="map-summary">
+            <div class="map-summary-head">
+              <span>已作答</span>
+              <strong>{{ answeredCount }}<small> / {{ started.questions.length }}</small></strong>
+            </div>
+            <div class="progress-track">
+              <span :style="{ width: `${progressPercent}%` }" />
+            </div>
+          </div>
+
+          <div class="map-grid">
+            <button
+              v-for="(question, i) in started.questions"
+              :key="question.id"
+              type="button"
+              class="map-dot"
+              :class="{ answered: (answers[question.id] ?? '').trim(), active: i === focusIndex }"
+              :title="`第 ${i + 1} 题 · ${examTypeLabel(question.type)}`"
+              @click="focusIndex = i"
+            >
+              {{ i + 1 }}
+            </button>
+          </div>
+
+          <div class="map-legend">
+            <span><i />未作答</span>
+            <span><i class="answered" />已作答</span>
+            <span><i class="active" />当前题</span>
+          </div>
+        </ContentDrawer>
       </template>
     </template>
 
@@ -296,8 +515,13 @@ onBeforeUnmount(stopTicker)
   cursor: pointer;
 }
 
-.back-link:hover {
+.back-link:hover:not(:disabled) {
   color: var(--green);
+}
+
+.back-link:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .error-actions {
@@ -384,10 +608,30 @@ onBeforeUnmount(stopTicker)
   font-size: 10px;
 }
 
+.save-state {
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.save-state.saved {
+  color: var(--green);
+}
+
+.save-state.error {
+  color: var(--rose);
+}
+
+.practice-clock strong {
+  font-family: var(--font-reading);
+  letter-spacing: 0;
+}
+
 .focus-nav {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
+  margin-top: 12px;
 }
 
 .focus-question {
@@ -395,27 +639,117 @@ onBeforeUnmount(stopTicker)
   padding: 22px 24px;
 }
 
-.question-map {
+.side-tabs {
+  position: fixed;
+  top: 50%;
+  right: 0;
+  z-index: 80;
+  transform: translateY(-50%);
+}
+
+.side-tab {
   display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 12px;
-  padding: 14px 16px;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 13px 9px;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.side-tab:hover {
+  border-color: var(--green-2);
+  color: var(--green);
+}
+
+.side-tab em {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-style: normal;
+}
+
+.map-summary {
+  padding: 2px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.map-summary-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.map-summary-head > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.map-summary-head strong {
+  color: var(--green);
+  font-family: var(--font-mono);
+  font-size: 22px;
+  letter-spacing: 0.01em;
+}
+
+.map-summary-head small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.map-summary .progress-track {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.progress-track {
+  width: min(280px, 100%);
+  height: 4px;
+  margin-top: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--green);
+  transition: width 0.2s ease;
+}
+
+.map-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 18px;
 }
 
 .map-dot {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 100%;
+  aspect-ratio: 1;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--surface-2);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
   transition: 150ms ease;
+}
+
+.map-dot:hover {
+  border-color: var(--green-2);
 }
 
 .map-dot.answered {
@@ -426,6 +760,40 @@ onBeforeUnmount(stopTicker)
 
 .map-dot.active {
   outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 18px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.map-legend i {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.map-legend i.answered {
+  border-color: var(--green-line);
+  background: var(--green-soft);
+}
+
+.map-legend i.active {
+  border-color: var(--green);
+  outline: 1px solid var(--green);
   outline-offset: 1px;
 }
 

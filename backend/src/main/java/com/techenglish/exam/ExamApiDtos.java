@@ -93,6 +93,7 @@ public final class ExamApiDtos {
             Instant startedAt,
             Instant submittedAt,
             String status,
+            String mode,
             BigDecimal score,
             BigDecimal totalScore,
             boolean overtime,
@@ -115,6 +116,29 @@ public final class ExamApiDtos {
     }
 
     public record MarkdownImportRequest(@NotBlank String markdown) {
+    }
+
+    /**
+     * One header/row/cell problem found while reading the Excel template.
+     * Every problem is returned in a single response so the learner can fix
+     * the workbook in one pass instead of re-uploading for each error.
+     * {@code sheet}, {@code row} (1-based) and {@code column} (Excel letter)
+     * locate the problem; sheet-level problems leave row/column null.
+     */
+    public record ExcelImportError(
+            String sheet,
+            Integer row,
+            String column,
+            String message
+    ) {
+    }
+
+    /** Structured 400 body for an Excel workbook with validation problems. */
+    public record ExcelImportFailure(
+            String code,
+            String message,
+            List<ExcelImportError> errors
+    ) {
     }
 
     /**
@@ -196,17 +220,28 @@ public final class ExamApiDtos {
     ) {
     }
 
-    /** Everything the practice page needs: identity, timing, answer-free paper. */
+    /** Everything the practice page needs: identity, mode, timing, answer-free paper. */
     public record StartResponse(
             Long attemptId,
             Long paperId,
             String paperName,
             String tagLabel,
+            String mode,
             Integer durationMinutes,
             BigDecimal totalScore,
             Instant startedAt,
             Instant deadline,
+            boolean resumed,
+            List<AnswerItem> savedAnswers,
+            int lastQuestionIndex,
             List<ExamQuestionView> questions
+    ) {
+    }
+
+    /** Practice-mode progress body: all answers so far plus the current question index. */
+    public record SaveProgressRequest(
+            @NotNull @Valid List<AnswerItem> answers,
+            Integer lastQuestionIndex
     ) {
     }
 
@@ -242,6 +277,7 @@ public final class ExamApiDtos {
             String paperName,
             String tagLabel,
             String status,
+            String mode,
             BigDecimal score,
             BigDecimal totalScore,
             boolean overtime,

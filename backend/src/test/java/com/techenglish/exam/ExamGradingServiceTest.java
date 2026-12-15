@@ -265,6 +265,27 @@ class ExamGradingServiceTest {
     }
 
     @Test
+    void practiceSubmissionIgnoresDeadlineAndReportsPracticeMode() {
+        Question mcq = bankQuestion(1L, "exam-m1", "MCQ", "Question?", "[\"a\",\"b\"]", "a");
+        stubPaperWith(mcq);
+        stubAttempt(0, 1);
+        attempt.setMode(ExamAttempt.MODE_PRACTICE);
+        attempt.setQuestionSnapshotJson(null);
+        attemptOf(Instant.now().minus(2, ChronoUnit.HOURS));
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(new ExamApiDtos.AnswerItem(1L, "a"))));
+
+        assertThat(response.mode()).isEqualTo(ExamAttempt.MODE_PRACTICE);
+        assertThat(response.overtime()).isFalse();
+        assertThat(response.elapsedSeconds()).isNull();
+        assertThat(response.score()).isEqualByComparingTo("2");
+        assertThat(attempt.getElapsedSeconds()).isNull();
+        assertThat(attempt.getOvertime()).isZero();
+        assertThat(attempt.getProgressJson()).isNull();
+    }
+
+    @Test
     void gradingUsesTheStartSnapshotAfterTheLiveQuestionIsEdited() throws Exception {
         stubAttempt(30, 60);
         attempt.setQuestionSnapshotJson(objectMapper.writeValueAsString(List.of(

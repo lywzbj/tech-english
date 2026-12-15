@@ -2,13 +2,13 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Delete, Edit, MagicStick, Plus, Upload } from '@element-plus/icons-vue'
+import { ArrowRight, Delete, Edit, EditPen, Plus, Timer, Upload } from '@element-plus/icons-vue'
 import { examsApi } from '@/api'
 import ConceptNodeSelect from '@/components/concept/ConceptNodeSelect.vue'
 import ExamImportDialog from '@/components/exam/ExamImportDialog.vue'
 import ExamQuestionDialog from '@/components/exam/ExamQuestionDialog.vue'
 import { errorMessage } from '@/utils/error'
-import { examTypeLabel } from '@/utils/exam'
+import { examTypeLabel, groupByExamType } from '@/utils/exam'
 import type {
   ExamPaperDetail,
   ExamPaperRequest,
@@ -22,6 +22,14 @@ const paperId = computed(() => Number(route.params.id))
 const paper = ref<ExamPaperDetail | null>(null)
 const loading = ref(true)
 const errorText = ref('')
+
+/* ---- 题目按题型聚合，默认收起 ---- */
+const expandedTypes = ref<Record<string, boolean>>({})
+const questionGroups = computed(() => groupByExamType(paper.value?.questions ?? []))
+
+function toggleGroup(type: string) {
+  expandedTypes.value[type] = !expandedTypes.value[type]
+}
 
 /* ---- 试卷信息编辑 ---- */
 const editOpen = ref(false)
@@ -145,12 +153,19 @@ onMounted(() => {
             导入题目
           </el-button>
           <el-button
-            type="primary"
-            :icon="MagicStick"
+            :icon="EditPen"
             :disabled="!paper.questions.length"
-            @click="router.push(`/exams/${paper.id}/practice`)"
+            @click="router.push({ path: `/exams/${paper.id}/practice`, query: { mode: 'practice' } })"
           >
-            开始做题
+            练习
+          </el-button>
+          <el-button
+            type="primary"
+            :icon="Timer"
+            :disabled="!paper.questions.length"
+            @click="router.push({ path: `/exams/${paper.id}/practice`, query: { mode: 'exam' } })"
+          >
+            考试
           </el-button>
         </div>
       </header>
@@ -163,45 +178,69 @@ onMounted(() => {
         <div v-if="!paper.questions.length" class="card empty-pool">
           <p>还没有题目。可以「新增题目」手动录入，或通过 Word / Markdown 导入后由 AI 整理。</p>
         </div>
-        <div v-else class="question-list">
-          <div v-for="(question, i) in paper.questions" :key="question.id" class="question-row card">
-            <div class="question-row-main">
-              <span class="q-index">{{ i + 1 }}</span>
-              <div>
-                <p class="q-prompt">{{ question.prompt }}</p>
-                <p v-if="question.material" class="q-material">{{ question.material }}</p>
-                <ul v-if="question.options.length" class="q-options">
-                  <li v-for="option in question.options" :key="option">{{ option }}</li>
-                </ul>
-                <ul v-if="question.subQuestions?.length" class="q-subs">
-                  <li v-for="(sub, subIndex) in question.subQuestions" :key="subIndex">
-                    {{ sub.stem || `第 ${subIndex + 1} 小题` }}{{ sub.options.length ? `（${sub.options.length} 个选项）` : '（填空）' }}
-                  </li>
-                </ul>
-                <div class="q-meta">
-                  <span class="pill">{{ examTypeLabel(question.type) }}</span>
-                  <span class="pill green">{{ question.score }} 分</span>
-                  <span v-if="question.subQuestions?.length" class="pill amber">
-                    {{ question.subQuestions.length }} 个小题
-                  </span>
+        <div v-else class="question-groups">
+          <section v-for="group in questionGroups" :key="group.type" class="question-group card">
+            <button
+              type="button"
+              class="question-group-head"
+              :aria-expanded="Boolean(expandedTypes[group.type])"
+              @click="toggleGroup(group.type)"
+            >
+              <span class="question-group-title">
+                {{ group.label }}<span class="question-group-count">（{{ group.items.length }}）</span>
+              </span>
+              <el-icon
+                class="question-group-chevron"
+                :class="{ open: expandedTypes[group.type] }"
+              >
+                <ArrowRight />
+              </el-icon>
+            </button>
+            <div v-show="expandedTypes[group.type]" class="question-group-body">
+              <div
+                v-for="{ item: question, index } in group.items"
+                :key="question.id"
+                class="question-row"
+              >
+                <div class="question-row-main">
+                  <span class="q-index">{{ index + 1 }}</span>
+                  <div>
+                    <p class="q-prompt">{{ question.prompt }}</p>
+                    <p v-if="question.material" class="q-material">{{ question.material }}</p>
+                    <ul v-if="question.options.length" class="q-options">
+                      <li v-for="option in question.options" :key="option">{{ option }}</li>
+                    </ul>
+                    <ul v-if="question.subQuestions?.length" class="q-subs">
+                      <li v-for="(sub, subIndex) in question.subQuestions" :key="subIndex">
+                        {{ sub.stem || `第 ${subIndex + 1} 小题` }}{{ sub.options.length ? `（${sub.options.length} 个选项）` : '（填空）' }}
+                      </li>
+                    </ul>
+                    <div class="q-meta">
+                      <span class="pill">{{ examTypeLabel(question.type) }}</span>
+                      <span class="pill green">{{ question.score }} 分</span>
+                      <span v-if="question.subQuestions?.length" class="pill amber">
+                        {{ question.subQuestions.length }} 个小题
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="question-actions">
+                  <el-button
+                    size="small"
+                    text
+                    :icon="Edit"
+                    title="编辑题目"
+                    @click="openEditQuestion(question.id)"
+                  />
+                  <el-popconfirm title="从试卷移除该题？" width="200" @confirm="removeQuestion(question.id)">
+                    <template #reference>
+                      <el-button size="small" text type="danger" :icon="Delete" title="移除题目" />
+                    </template>
+                  </el-popconfirm>
                 </div>
               </div>
             </div>
-            <div class="question-actions">
-              <el-button
-                size="small"
-                text
-                :icon="Edit"
-                title="编辑题目"
-                @click="openEditQuestion(question.id)"
-              />
-              <el-popconfirm title="从试卷移除该题？" width="200" @confirm="removeQuestion(question.id)">
-                <template #reference>
-                  <el-button size="small" text type="danger" :icon="Delete" title="移除题目" />
-                </template>
-              </el-popconfirm>
-            </div>
-          </div>
+          </section>
         </div>
       </section>
 
@@ -209,7 +248,12 @@ onMounted(() => {
         <h2 class="section-title">作答历史</h2>
         <el-table :data="paper.attempts" class="attempt-table">
           <el-table-column label="提交时间" min-width="140">
-            <template #default="{ row }">{{ row.submittedAt ? new Date(row.submittedAt).toLocaleString() : '进行中' }}</template>
+            <template #default="{ row }">{{ row.submittedAt ? new Date(row.submittedAt).toLocaleString() : '—' }}</template>
+          </el-table-column>
+          <el-table-column label="模式" width="80">
+            <template #default="{ row }">
+              <span class="pill">{{ row.mode === 'PRACTICE' ? '练习' : '考试' }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="得分" width="140">
             <template #default="{ row }">
@@ -384,10 +428,66 @@ onMounted(() => {
   margin-top: 26px;
 }
 
-.question-list {
+.question-groups {
   display: grid;
   gap: 12px;
   margin-top: 12px;
+}
+
+.question-group {
+  overflow: hidden;
+}
+
+.question-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 18px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.question-group-head:hover {
+  background: var(--surface-2);
+}
+
+.question-group-head:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+
+.question-group-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.question-group-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.question-group-chevron {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 14px;
+  transition: transform 0.18s ease;
+}
+
+.question-group-chevron.open {
+  transform: rotate(90deg);
+}
+
+.question-group-body {
+  border-top: 1px solid var(--line);
 }
 
 .question-row {
@@ -396,6 +496,10 @@ onMounted(() => {
   justify-content: space-between;
   gap: 14px;
   padding: 16px 18px;
+}
+
+.question-row + .question-row {
+  border-top: 1px solid var(--line);
 }
 
 .question-row-main {

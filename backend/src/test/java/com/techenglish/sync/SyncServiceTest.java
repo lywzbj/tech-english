@@ -204,7 +204,8 @@ class SyncServiceTest {
         });
         when(gradingService.submit(anyLong(), anyLong(), any())).thenReturn(new ExamApiDtos.SubmitResponse(
                 NEW_ATTEMPT_ID, PAPER_ID, "Unit test", "单元测验", ExamAttempt.STATUS_SUBMITTED,
-                new BigDecimal("5"), new BigDecimal("5"), false, 120, Instant.now(), List.of()));
+                ExamAttempt.MODE_EXAM, new BigDecimal("5"), new BigDecimal("5"), false, 120,
+                Instant.now(), List.of()));
 
         SyncDtos.PushAttemptResponse response = service.pushAttempt(USER_ID,
                 new SyncDtos.PushAttemptRequest(PAPER_ID, 120, List.of(
@@ -243,7 +244,8 @@ class SyncServiceTest {
         });
         when(gradingService.submit(anyLong(), anyLong(), any())).thenReturn(new ExamApiDtos.SubmitResponse(
                 NEW_ATTEMPT_ID, PAPER_ID, "Unit test", "单元测验", ExamAttempt.STATUS_SUBMITTED,
-                BigDecimal.ZERO, new BigDecimal("5"), false, 0, Instant.now(), List.of()));
+                ExamAttempt.MODE_EXAM, BigDecimal.ZERO, new BigDecimal("5"), false, 0,
+                Instant.now(), List.of()));
 
         service.pushAttempt(USER_ID, new SyncDtos.PushAttemptRequest(PAPER_ID, null, List.of()));
         service.pushAttempt(USER_ID, new SyncDtos.PushAttemptRequest(PAPER_ID, Integer.MAX_VALUE, List.of()));

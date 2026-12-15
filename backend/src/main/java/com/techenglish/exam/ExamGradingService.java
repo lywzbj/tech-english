@@ -70,9 +70,10 @@ public class ExamGradingService {
                 .orElseThrow(() -> ApiException.notFound("EXAM_NOT_FOUND", "试卷不存在"));
 
         Instant now = Instant.now();
+        boolean practice = ExamAttempt.MODE_PRACTICE.equals(attempt.getMode());
         long durationSeconds = paper.getDurationMinutes() * 60L;
         long elapsed = now.getEpochSecond() - attempt.getStartedAt().getEpochSecond();
-        if (elapsed > durationSeconds + GRACE_SECONDS) {
+        if (!practice && elapsed > durationSeconds + GRACE_SECONDS) {
             throw ApiException.badRequest("EXAM_TIME_UP", "答题时间已结束且超过宽限期，无法判分；请重新开始一份作答");
         }
 
@@ -126,8 +127,9 @@ public class ExamGradingService {
         Map<Integer, ExamDtos.ExamGradeVerdict> verdicts = gradeSubjectiveWithAi(userId, forAi);
 
         Instant submittedAt = now;
-        int elapsedSeconds = (int) Math.min(Integer.MAX_VALUE, Math.max(0, elapsed));
-        int overtime = elapsed > durationSeconds ? 1 : 0;
+        Integer elapsedSeconds = practice ? null
+                : (int) Math.min(Integer.MAX_VALUE, Math.max(0, elapsed));
+        int overtime = !practice && elapsed > durationSeconds ? 1 : 0;
         return transactionTemplate.execute(status ->
                 persist(attempt, paper, graded, forAi, verdicts, submittedAt, elapsedSeconds, overtime));
     }
@@ -174,9 +176,14 @@ public class ExamGradingService {
         }
         return new ExamApiDtos.SubmitResponse(
                 attempt.getId(), paper.getId(), paper.getName(), ExamPaperService.tagLabel(paper.getTag()),
-                attempt.getStatus(), attempt.getScore(), attempt.getTotalScore(),
+                attempt.getStatus(), modeOf(attempt), attempt.getScore(), attempt.getTotalScore(),
                 attempt.getOvertime() != null && attempt.getOvertime() == 1,
                 attempt.getElapsedSeconds(), attempt.getSubmittedAt(), results);
+    }
+
+    private static String modeOf(ExamAttempt attempt) {
+        return ExamAttempt.MODE_PRACTICE.equals(attempt.getMode())
+                ? ExamAttempt.MODE_PRACTICE : ExamAttempt.MODE_EXAM;
     }
 
     private ExamPaperQuestion gradingLink(ExamQuestionSnapshot snapshot) {
@@ -229,7 +236,7 @@ public class ExamGradingService {
     private ExamApiDtos.SubmitResponse persist(ExamAttempt attempt, ExamPaper paper,
                                                List<GradedItem> graded, List<GradedItem> forAi,
                                                Map<Integer, ExamDtos.ExamGradeVerdict> verdicts,
-                                               Instant submittedAt, int elapsedSeconds, int overtime) {
+                                               Instant submittedAt, Integer elapsedSeconds, int overtime) {
         Map<GradedItem, ExamDtos.ExamGradeVerdict> aiVerdict = new HashMap<>();
         for (int i = 0; i < forAi.size(); i++) {
             aiVerdict.put(forAi.get(i), verdicts.get(i));
@@ -285,13 +292,14 @@ public class ExamGradingService {
         attempt.setSubmittedAt(submittedAt);
         attempt.setElapsedSeconds(elapsedSeconds);
         attempt.setOvertime(overtime);
+        attempt.setProgressJson(null);
         attempt.setScore(total.setScale(2, RoundingMode.HALF_UP));
         attemptRepository.save(attempt);
 
         return new ExamApiDtos.SubmitResponse(
                 attempt.getId(), paper.getId(), paper.getName(), ExamPaperService.tagLabel(paper.getTag()),
-                attempt.getStatus(), attempt.getScore(), attempt.getTotalScore(), overtime == 1,
-                elapsedSeconds, submittedAt, results);
+                attempt.getStatus(), modeOf(attempt), attempt.getScore(), attempt.getTotalScore(),
+                overtime == 1, elapsedSeconds, submittedAt, results);
     }
 
     private void applyAiVerdict(GradedItem item, ExamDtos.ExamGradeVerdict verdict) {

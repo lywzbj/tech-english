@@ -102,7 +102,7 @@ onMounted(load)
       <div>
         <p class="eyebrow">EXAM PAPERS</p>
         <h1>试卷</h1>
-        <p>导入 Word / Markdown 或手动录题 → AI 草稿审核 → 限时做题 → 客观题自动判分、写作题 AI 评分。</p>
+        <p>导入 Word / Markdown / Excel 或手动录题 → 草稿审核 → 练习（不限时、自动保存进度）或考试（限时、交卷判分）。</p>
       </div>
       <el-button type="primary" :icon="Plus" @click="openCreate">新建试卷</el-button>
     </header>
@@ -149,17 +149,24 @@ onMounted(load)
           <span v-if="!row.attemptCount" class="muted-text">未做过</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="180" align="right">
+      <el-table-column label="操作" width="270" align="right">
         <template #default="{ row }">
-          <el-button
-            v-if="row.questionCount"
-            size="small"
-            type="primary"
-            plain
-            @click.stop="router.push(`/exams/${row.id}/practice`)"
-          >
-            去做题
-          </el-button>
+          <template v-if="row.questionCount">
+            <el-button
+              size="small"
+              @click.stop="router.push({ path: `/exams/${row.id}/practice`, query: { mode: 'practice' } })"
+            >
+              练习
+            </el-button>
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              @click.stop="router.push({ path: `/exams/${row.id}/practice`, query: { mode: 'exam' } })"
+            >
+              考试
+            </el-button>
+          </template>
           <el-button size="small" @click.stop="openEdit(row)">编辑</el-button>
           <el-popconfirm title="删除该试卷及其题目？" width="220" @confirm="removePaper(row)">
             <template #reference>

@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MagicStick } from '@element-plus/icons-vue'
+import { Document, Download, MagicStick } from '@element-plus/icons-vue'
 import { examsApi } from '@/api'
 import ExamQuestionEditor from '@/components/exam/ExamQuestionEditor.vue'
 import MarkdownEditor from '@/components/common/MarkdownEditor.vue'
 import { errorMessage } from '@/utils/error'
-import type { ExamDraftItem, ExamPaperDetail } from '@/types/api'
+import type { ExamDraftItem, ExamExcelImportError, ExamPaperDetail } from '@/types/api'
 
 type Step = 'source' | 'review'
-type SourceTab = 'file' | 'markdown'
+type SourceTab = 'file' | 'markdown' | 'excel'
 
 const props = defineProps<{
   modelValue: boolean
@@ -29,11 +29,17 @@ const dialogVisible = computed({
 const step = ref<Step>('source')
 const sourceTab = ref<SourceTab>('file')
 const fileInput = ref<HTMLInputElement | null>(null)
+const excelInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
+const selectedExcelFile = ref<File | null>(null)
 const markdown = ref('')
 const parsing = ref(false)
+const parsingSource = ref<SourceTab>('file')
+const parsedSource = ref<SourceTab>('file')
+const templateDownloading = ref(false)
 const saving = ref(false)
 const draftItems = ref<ExamDraftItem[]>([])
+const excelErrors = ref<ExamExcelImportError[]>([])
 let parseToken = 0
 
 const draftTotalScore = computed(() =>
@@ -43,7 +49,22 @@ const draftWarningCount = computed(() =>
   draftItems.value.filter((item) => item.warnings.length).length,
 )
 const hasUnsaved = computed(
-  () => step.value === 'review' || Boolean(selectedFile.value) || Boolean(markdown.value.trim()),
+  () =>
+    step.value === 'review' ||
+    Boolean(selectedFile.value) ||
+    Boolean(selectedExcelFile.value) ||
+    Boolean(markdown.value.trim()),
+)
+const parsingTitle = computed(() =>
+  parsingSource.value === 'excel' ? '正在解析 Excel…' : 'AI 正在解析题目…',
+)
+const parsingHint = computed(() =>
+  parsingSource.value === 'excel'
+    ? '直接读取表格内容并校验表头、行和单元格，不调用 AI；解析完成前不会保存任何内容。'
+    : '题目较长时会分段调用模型，可能需要几分钟。解析完成前不会保存任何内容。',
+)
+const reviewHeading = computed(() =>
+  parsedSource.value === 'excel' ? '审核 Excel 解析的题目' : '审核 AI 解析的题目',
 )
 
 const markdownPlaceholder = `# 第一部分 单项选择
@@ -77,16 +98,31 @@ function onFileChange(event: Event) {
   selectedFile.value = (event.target as HTMLInputElement).files?.[0] ?? null
 }
 
+function pickExcelFile() {
+  excelInput.value?.click()
+}
+
+function onExcelChange(event: Event) {
+  selectedExcelFile.value = (event.target as HTMLInputElement).files?.[0] ?? null
+  excelErrors.value = []
+}
+
 function resetFlow() {
   parseToken++
   step.value = 'source'
   sourceTab.value = 'file'
   selectedFile.value = null
+  selectedExcelFile.value = null
   markdown.value = ''
   parsing.value = false
+  parsingSource.value = 'file'
+  parsedSource.value = 'file'
+  templateDownloading.value = false
   saving.value = false
   draftItems.value = []
+  excelErrors.value = []
   if (fileInput.value) fileInput.value.value = ''
+  if (excelInput.value) excelInput.value.value = ''
 }
 
 watch(
@@ -109,32 +145,87 @@ function normalizeDraft(items: ExamDraftItem[]): ExamDraftItem[] {
   }))
 }
 
+function excelErrorsOf(err: unknown): ExamExcelImportError[] {
+  const data = (err as { response?: { data?: { errors?: unknown } } } | null)?.response?.data
+  return Array.isArray(data?.errors) ? (data.errors as ExamExcelImportError[]) : []
+}
+
+function errorLocation(error: ExamExcelImportError) {
+  const row = error.row != null ? `第 ${error.row} 行` : ''
+  const column = error.column ? `${error.column} 列` : ''
+  const position = [row, column].filter(Boolean).join(' ')
+  return position ? `${error.sheet} · ${position}` : error.sheet
+}
+
+async function downloadTemplate() {
+  if (templateDownloading.value) return
+  templateDownloading.value = true
+  try {
+    const blob = await examsApi.downloadExcelTemplate()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = '试卷题目导入模板.xlsx'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '下载 Excel 模板失败'))
+  } finally {
+    templateDownloading.value = false
+  }
+}
+
 async function startParse() {
   if (parsing.value) return
-  if (sourceTab.value === 'file' && !selectedFile.value) {
+  const source = sourceTab.value
+  if (source === 'file' && !selectedFile.value) {
     ElMessage.warning('请先选择 Word 或 Markdown 文件')
     return
   }
-  if (sourceTab.value === 'markdown' && !markdown.value.trim()) {
+  if (source === 'markdown' && !markdown.value.trim()) {
     ElMessage.warning('请先填写 Markdown 题目内容')
     return
   }
+  if (source === 'excel' && !selectedExcelFile.value) {
+    ElMessage.warning('请先选择 Excel 文件（.xlsx）')
+    return
+  }
   const token = ++parseToken
+  parsingSource.value = source
   parsing.value = true
+  if (source === 'excel') excelErrors.value = []
   try {
-    const draft = sourceTab.value === 'file'
+    const draft = source === 'file'
       ? await examsApi.importFile(props.paperId, selectedFile.value as File)
-      : await examsApi.importMarkdown(props.paperId, markdown.value)
+      : source === 'markdown'
+        ? await examsApi.importMarkdown(props.paperId, markdown.value)
+        : await examsApi.importExcel(props.paperId, selectedExcelFile.value as File)
     if (token !== parseToken) return
     if (!draft.questions.length) {
-      ElMessage.warning('AI 没有从内容中识别出题目，请检查题目是否完整后重试')
+      ElMessage.warning(
+        source === 'excel'
+          ? 'Excel 中没有解析出题目'
+          : 'AI 没有从内容中识别出题目，请检查题目是否完整后重试',
+      )
       return
     }
     draftItems.value = normalizeDraft(draft.questions)
+    parsedSource.value = source
     step.value = 'review'
     ElMessage.success(`解析出 ${draft.questions.length} 道草稿题，请审核后入库`)
   } catch (err) {
-    if (token === parseToken) ElMessage.error(errorMessage(err, '题目解析失败'))
+    if (token !== parseToken) return
+    if (source === 'excel') {
+      const errors = excelErrorsOf(err)
+      if (errors.length) {
+        excelErrors.value = errors
+        ElMessage.error(`Excel 中发现 ${errors.length} 处问题，请按提示修正后重新上传`)
+        return
+      }
+    }
+    ElMessage.error(errorMessage(err, source === 'excel' ? 'Excel 解析失败' : '题目解析失败'))
   } finally {
     if (token === parseToken) parsing.value = false
   }
@@ -196,14 +287,15 @@ function close() {
     :before-close="beforeClose"
   >
     <div v-if="parsing" class="parsing-panel">
-      <el-icon class="is-loading" :size="24"><MagicStick /></el-icon>
-      <h3>AI 正在解析题目…</h3>
-      <p>题目较长时会分段调用模型，可能需要几分钟。解析完成前不会保存任何内容。</p>
+      <el-icon v-if="parsingSource === 'excel'" :size="24"><Document /></el-icon>
+      <el-icon v-else class="is-loading" :size="24"><MagicStick /></el-icon>
+      <h3>{{ parsingTitle }}</h3>
+      <p>{{ parsingHint }}</p>
     </div>
 
     <template v-else-if="step === 'source'">
       <p class="source-hint">
-        上传文档或直接编写 Markdown，AI 会按现有题型整理成草稿；逐题检查并确认后才会写入试卷。
+        上传文档或直接编写 Markdown 时由 AI 整理成草稿；也可下载 Excel 模板直接填写导入，不调用 AI。逐题检查并确认后才会写入试卷。
       </p>
       <el-tabs v-model="sourceTab">
         <el-tab-pane label="上传文件" name="file">
@@ -241,13 +333,55 @@ function close() {
             </details>
           </div>
         </el-tab-pane>
+        <el-tab-pane label="Excel 导入" name="excel">
+          <div class="source-panel excel-panel">
+            <p class="source-copy">
+              无需调用 AI：下载模板并在「题目」「小题」工作表中按表头填写后上传 .xlsx 文件。表头必须与模板一致；任一行或单元格有误会一次性列出全部问题。
+            </p>
+            <input
+              ref="excelInput"
+              type="file"
+              accept=".xlsx"
+              class="hidden-input"
+              @change="onExcelChange"
+            />
+            <div class="file-picker">
+              <el-button :icon="Download" :loading="templateDownloading" @click="downloadTemplate">
+                下载 Excel 模板
+              </el-button>
+              <el-button type="primary" plain @click="pickExcelFile">选择 Excel 文件</el-button>
+              <span v-if="selectedExcelFile" class="picked-file">{{ selectedExcelFile.name }}</span>
+              <span v-else class="picked-empty">尚未选择文件</span>
+            </div>
+            <ul class="excel-tips">
+              <li>支持 .xlsx；题型可填 MCQ、TRUE_FALSE、FILL_BLANK、WRITING、CLOZE、READING 或对应中文名。</li>
+              <li>完形填空、阅读理解在「题目」表填写材料和题干，在「小题」表按大题号填写各小题。</li>
+              <li>模板中的「填写说明」工作表列出了每一列的填写规则和示例。</li>
+            </ul>
+            <div v-if="excelErrors.length" class="excel-errors">
+              <div class="excel-errors-head">
+                <strong>Excel 解析发现 {{ excelErrors.length }} 处问题</strong>
+                <span>请修正后重新上传</span>
+              </div>
+              <ul class="excel-error-list">
+                <li
+                  v-for="(error, index) in excelErrors"
+                  :key="`${error.sheet}-${error.row}-${error.column}-${index}`"
+                >
+                  <span class="excel-error-loc">{{ errorLocation(error) }}</span>
+                  <span>{{ error.message }}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </el-tab-pane>
       </el-tabs>
     </template>
 
     <template v-else>
       <div class="draft-head">
         <div>
-          <h3>审核 AI 解析的题目（{{ draftItems.length }} 题）</h3>
+          <h3>{{ reviewHeading }}（{{ draftItems.length }} 题）</h3>
           <p>
             当前合计 {{ draftTotalScore }} 分
             <span v-if="draftWarningCount" class="warn-text">
@@ -280,7 +414,9 @@ function close() {
     <template #footer>
       <template v-if="step === 'source'">
         <el-button @click="close">取消</el-button>
-        <el-button type="primary" :disabled="parsing" @click="startParse">AI 解析</el-button>
+        <el-button type="primary" :disabled="parsing" @click="startParse">
+          {{ sourceTab === 'excel' ? '解析 Excel' : 'AI 解析' }}
+        </el-button>
       </template>
       <template v-else>
         <el-button :disabled="saving" @click="close">放弃草稿</el-button>
@@ -312,8 +448,71 @@ function close() {
   line-height: 1.7;
 }
 
+.excel-panel {
+  gap: 14px;
+}
+
+.excel-tips {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.excel-errors {
+  border: 1px solid var(--rose-line);
+  border-radius: 10px;
+  background: var(--rose-soft);
+  color: var(--rose);
+  padding: 12px 14px;
+}
+
+.excel-errors-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.excel-errors-head span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.excel-error-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.excel-error-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.excel-error-loc {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.35);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .file-picker {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
