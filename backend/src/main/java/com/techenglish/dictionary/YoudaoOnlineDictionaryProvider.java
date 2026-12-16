@@ -1,5 +1,6 @@
 package com.techenglish.dictionary;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -179,6 +180,7 @@ public class YoudaoOnlineDictionaryProvider implements DictionaryProvider {
         String url = online.getBaseUrl() + separator
                 + "q=" + URLEncoder.encode(query, StandardCharsets.UTF_8)
                 + "&le=eng";
+        log.debug("有道在线词典请求：word={} url={}", query, url);
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofMillis(Math.max(100, online.getReadTimeoutMs())))
                 .header("Accept", "application/json")
@@ -187,17 +189,48 @@ public class YoudaoOnlineDictionaryProvider implements DictionaryProvider {
                 .header("Referer", "https://dict.youdao.com/")
                 .GET()
                 .build();
-        HttpResponse<String> response = httpClient.send(request,
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("HTTP " + response.statusCode());
+        long started = System.currentTimeMillis();
+        HttpResponse<String> response;
+        try {
+            response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (InterruptedException ex) {
+            log.warn("有道在线词典调用中断：word={} latencyMs={} error={}",
+                    query, System.currentTimeMillis() - started, ex.getMessage());
+            throw ex;
+        } catch (IOException ex) {
+            log.warn("有道在线词典调用失败：word={} latencyMs={} error={}",
+                    query, System.currentTimeMillis() - started, ex.getMessage());
+            throw ex;
         }
+        long latencyMs = System.currentTimeMillis() - started;
+        int status = response.statusCode();
         String body = response.body();
+        if (status < 200 || status >= 300) {
+            log.warn("有道在线词典响应异常：word={} status={} latencyMs={}", query, status, latencyMs);
+            throw new IOException("HTTP " + status);
+        }
         if (body == null || body.isBlank()) {
+            log.info("有道在线词典未收录：word={} status={} latencyMs={} bodyChars=0",
+                    query, status, latencyMs);
             return Optional.empty();
         }
-        JsonNode root = objectMapper.readTree(body);
-        return parseEntry(root, query);
+        try {
+            JsonNode root = objectMapper.readTree(body);
+            Optional<DictionaryDtos.Entry> entry = parseEntry(root, query);
+            if (entry.isPresent()) {
+                log.info("有道在线词典调用成功：word={} status={} latencyMs={} bodyChars={} senses={}",
+                        query, status, latencyMs, body.length(), entry.get().senses().size());
+            } else {
+                log.info("有道在线词典未收录：word={} status={} latencyMs={} bodyChars={}",
+                        query, status, latencyMs, body.length());
+            }
+            return entry;
+        } catch (JsonProcessingException ex) {
+            log.warn("有道在线词典响应解析失败：word={} status={} latencyMs={} error={}",
+                    query, status, latencyMs, ex.getMessage());
+            throw ex;
+        }
     }
 
     /**

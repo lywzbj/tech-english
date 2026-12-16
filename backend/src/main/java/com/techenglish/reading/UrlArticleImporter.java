@@ -4,6 +4,8 @@ import com.techenglish.common.ApiException;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
@@ -19,9 +21,11 @@ import java.util.Locale;
 @Component
 public class UrlArticleImporter {
 
+    private static final Logger log = LoggerFactory.getLogger(UrlArticleImporter.class);
     private static final int MAX_BYTES = 2_000_000;
 
     public ImportedArticle fetch(String rawUrl) {
+        long started = System.currentTimeMillis();
         URI uri = parseAndValidate(rawUrl);
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
@@ -36,6 +40,7 @@ public class UrlArticleImporter {
                         .header("Accept-Encoding", "identity")
                         .GET()
                         .build();
+                log.debug("网页抓取请求：url={}", uri);
                 HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
                 int status = response.statusCode();
                 if (status >= 300 && status < 400) {
@@ -43,10 +48,14 @@ public class UrlArticleImporter {
                     if (location == null) {
                         throw ApiException.badRequest("URL_REDIRECT", "网页重定向缺少目标地址");
                     }
-                    uri = parseAndValidate(uri.resolve(location).toString());
+                    URI next = parseAndValidate(uri.resolve(location).toString());
+                    log.debug("网页抓取重定向：{} -> {}", uri, next);
+                    uri = next;
                     continue;
                 }
                 if (status < 200 || status >= 300) {
+                    log.warn("网页抓取失败：url={} status={} latencyMs={}",
+                            uri, status, System.currentTimeMillis() - started);
                     throw ApiException.badRequest("URL_FETCH_FAILED", "网页返回状态码 " + status);
                 }
                 String contentType = response.headers().firstValue("Content-Type").orElse("");
@@ -57,15 +66,24 @@ public class UrlArticleImporter {
                     throw ApiException.badRequest("URL_UNSUPPORTED", "目前只支持导入网页文本，不支持 PDF 或二进制内容");
                 }
                 String body = readBody(response.body());
+                long latencyMs = System.currentTimeMillis() - started;
                 if (contentType.toLowerCase(Locale.ROOT).contains("text/plain")) {
+                    log.info("网页抓取成功：url={} status={} latencyMs={} chars={}",
+                            uri, status, latencyMs, body.length());
                     return new ImportedArticle(uri.toString(), null, body);
                 }
-                return parseHtml(uri.toString(), body);
+                ImportedArticle article = parseHtml(uri.toString(), body);
+                log.info("网页抓取成功：url={} status={} latencyMs={} chars={}",
+                        uri, status, latencyMs, article.markdown() == null ? 0 : article.markdown().length());
+                return article;
             }
             throw ApiException.badRequest("URL_TOO_MANY_REDIRECTS", "网页重定向次数过多");
         } catch (ApiException ex) {
+            log.debug("网页抓取未完成：url={} code={} message={}", rawUrl, ex.getCode(), ex.getMessage());
             throw ex;
         } catch (Exception ex) {
+            log.warn("网页抓取失败：url={} latencyMs={} error={}",
+                    rawUrl, System.currentTimeMillis() - started, ex.toString());
             throw ApiException.badRequest("URL_FETCH_FAILED", "无法读取这个网页，请改用粘贴文本");
         }
     }
