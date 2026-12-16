@@ -30,6 +30,8 @@ public final class ExamApiDtos {
             String name,
             String tag,
             String tagLabel,
+            Long conceptNodeId,
+            String conceptName,
             Integer durationMinutes,
             BigDecimal totalScore,
             int questionCount,
@@ -45,6 +47,8 @@ public final class ExamApiDtos {
             String name,
             String tag,
             String tagLabel,
+            Long conceptNodeId,
+            String conceptName,
             Integer durationMinutes,
             BigDecimal totalScore,
             Instant createdAt,
@@ -74,11 +78,12 @@ public final class ExamApiDtos {
     ) {
     }
 
-    /** Create/update body: name, fixed tag, time limit in minutes. */
+    /** Create/update body: name, fixed tag, time limit and optional source concept node. */
     public record PaperRequest(
             @NotBlank @Size(max = 120) String name,
             @NotBlank String tag,
-            @NotNull @Min(1) @Max(480) Integer durationMinutes
+            @NotNull @Min(1) @Max(480) Integer durationMinutes,
+            Long conceptNodeId
     ) {
     }
 
@@ -88,6 +93,7 @@ public final class ExamApiDtos {
             Instant startedAt,
             Instant submittedAt,
             String status,
+            String mode,
             BigDecimal score,
             BigDecimal totalScore,
             boolean overtime,
@@ -109,6 +115,32 @@ public final class ExamApiDtos {
     ) {
     }
 
+    public record MarkdownImportRequest(@NotBlank String markdown) {
+    }
+
+    /**
+     * One header/row/cell problem found while reading the Excel template.
+     * Every problem is returned in a single response so the learner can fix
+     * the workbook in one pass instead of re-uploading for each error.
+     * {@code sheet}, {@code row} (1-based) and {@code column} (Excel letter)
+     * locate the problem; sheet-level problems leave row/column null.
+     */
+    public record ExcelImportError(
+            String sheet,
+            Integer row,
+            String column,
+            String message
+    ) {
+    }
+
+    /** Structured 400 body for an Excel workbook with validation problems. */
+    public record ExcelImportFailure(
+            String code,
+            String message,
+            List<ExcelImportError> errors
+    ) {
+    }
+
     /**
      * One draft item, or one item on the save request. {@code tempId} is a
      * client-side row id echoed back untouched. {@code warnings} lists
@@ -118,7 +150,7 @@ public final class ExamApiDtos {
      * <p>For composite types (CLOZE / READING) the passage rides in
      * {@code material}, the numbered sub-questions in {@code subQuestions}, and
      * {@code options}/{@code answer} stay empty — per-type presence rules are
-     * enforced in {@code ExamImportService.validate} (not by bean validation)
+     * enforced in {@code ExamQuestionContent.validate} (not by bean validation)
      * so the review page keeps seeing warnings instead of a flat 400.
      */
     public record DraftItem(
@@ -161,17 +193,55 @@ public final class ExamApiDtos {
     ) {
     }
 
-    /** Everything the practice page needs: identity, timing, answer-free paper. */
+    /** Full saved-question content for the owner's edit form; never used by practice. */
+    public record EditableQuestion(
+            Long id,
+            String type,
+            String prompt,
+            List<String> options,
+            String answer,
+            String explanation,
+            BigDecimal score,
+            String material,
+            List<SubQuestion> subQuestions
+    ) {
+    }
+
+    /** In-place content update; the saved question's type is fixed. */
+    public record QuestionUpdateRequest(
+            @NotBlank String type,
+            String prompt,
+            List<String> options,
+            String answer,
+            String explanation,
+            @NotNull @DecimalMin("0.5") @DecimalMax("100") BigDecimal score,
+            String material,
+            List<SubQuestion> subQuestions
+    ) {
+    }
+
+    /** Everything the practice page needs: identity, mode, timing, answer-free paper. */
     public record StartResponse(
             Long attemptId,
             Long paperId,
             String paperName,
             String tagLabel,
+            String mode,
             Integer durationMinutes,
             BigDecimal totalScore,
             Instant startedAt,
             Instant deadline,
+            boolean resumed,
+            List<AnswerItem> savedAnswers,
+            int lastQuestionIndex,
             List<ExamQuestionView> questions
+    ) {
+    }
+
+    /** Practice-mode progress body: all answers so far plus the current question index. */
+    public record SaveProgressRequest(
+            @NotNull @Valid List<AnswerItem> answers,
+            Integer lastQuestionIndex
     ) {
     }
 
@@ -192,11 +262,19 @@ public final class ExamApiDtos {
     ) {
     }
 
-    /** {@code answer} may be blank — a skipped question is still an answer row. */
+    /**
+     * One answer row. {@code answer} may be blank — an unanswered question is
+     * still an answer row. {@code skipped=true} marks a practice question as
+     * 「不会做」: the answer is cleared and the question is graded wrong.
+     */
     public record AnswerItem(
             @NotNull Long questionId,
-            String answer
+            String answer,
+            boolean skipped
     ) {
+        public AnswerItem(Long questionId, String answer) {
+            this(questionId, answer, false);
+        }
     }
 
     /** Grading result: totals plus per-question reveal. Doubles as the body of
@@ -207,6 +285,7 @@ public final class ExamApiDtos {
             String paperName,
             String tagLabel,
             String status,
+            String mode,
             BigDecimal score,
             BigDecimal totalScore,
             boolean overtime,

@@ -19,8 +19,10 @@ const props = withDefaults(
     modelValue?: string
     /** 判分后传入逐小题结果;为空表示仍在作答 */
     subResults?: ExamSubResult[] | null
+    /** 禁用作答（例如练习模式已标记不会做） */
+    disabled?: boolean
   }>(),
-  { index: 0, modelValue: '', subResults: null },
+  { index: 0, modelValue: '', subResults: null, disabled: false },
 )
 
 const emit = defineEmits<{
@@ -28,7 +30,7 @@ const emit = defineEmits<{
 }>()
 
 const reviewing = computed(() => Boolean(props.subResults?.length))
-const interactive = computed(() => !reviewing.value)
+const interactive = computed(() => !reviewing.value && !props.disabled)
 
 const answers = computed<string[]>(() => {
   const decoded = decodeCompositeAnswers(props.modelValue)

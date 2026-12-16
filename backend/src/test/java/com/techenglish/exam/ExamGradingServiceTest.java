@@ -51,9 +51,11 @@ class ExamGradingServiceTest {
     private final AiGateway aiGateway = mock(AiGateway.class);
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final TransactionTemplate transactionTemplate = passThroughTransactions();
+    private final ExamAttemptSnapshotService snapshotService = new ExamAttemptSnapshotService(
+            attemptRepository, attemptQuestionRepository, linkRepository, questionRepository, objectMapper);
 
     private final ExamGradingService service = new ExamGradingService(attemptRepository,
-            attemptQuestionRepository, paperRepository, linkRepository, questionRepository,
+            attemptQuestionRepository, paperRepository, snapshotService, questionRepository,
             questionAttemptRepository, aiGateway, objectMapper, transactionTemplate);
 
     @SuppressWarnings("unchecked")
@@ -144,6 +146,46 @@ class ExamGradingServiceTest {
 
         verify(aiGateway, never()).gradeExamAnswers(anyLong(), anyMap());
         assertThat(response.results().get(0).score()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void skippedQuestionsScoreZeroAndCountAsWrongEvenIfAnAnswerIsSent() {
+        Question mcq = bankQuestion(1L, "exam-m1", "MCQ", "Question?", "[\"a\",\"b\"]", "a");
+        Question essay = bankQuestion(2L, "exam-e1", "WRITING", "Write.", "[]", "model");
+        Question cloze = compositeQuestion(3L, "exam-c1", "CLOZE", "Passage ...",
+                """
+                [{"stem":"41","options":["when","that"],"answer":"when","explanation":"","score":1}]
+                """);
+        stubPaperWith(mcq, essay, cloze);
+        stubAttempt(10, 60);
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(
+                        new ExamApiDtos.AnswerItem(1L, "a", true),
+                        new ExamApiDtos.AnswerItem(2L, "my essay", true),
+                        new ExamApiDtos.AnswerItem(3L, "[\"when\"]", true))));
+
+        verify(aiGateway, never()).gradeExamAnswers(anyLong(), anyMap());
+        ExamApiDtos.ResultItem mcqResult = response.results().get(0);
+        assertThat(mcqResult.yourAnswer()).isEmpty();
+        assertThat(mcqResult.correct()).isFalse();
+        assertThat(mcqResult.score()).isEqualByComparingTo("0");
+        assertThat(mcqResult.feedback()).contains("不会做");
+
+        ExamApiDtos.ResultItem essayResult = response.results().get(1);
+        assertThat(essayResult.yourAnswer()).isEmpty();
+        assertThat(essayResult.correct()).isFalse();
+        assertThat(essayResult.score()).isEqualByComparingTo("0");
+        assertThat(essayResult.feedback()).contains("不会做");
+
+        ExamApiDtos.ResultItem clozeResult = response.results().get(2);
+        assertThat(clozeResult.correct()).isFalse();
+        assertThat(clozeResult.score()).isEqualByComparingTo("0");
+        assertThat(clozeResult.subResults()).singleElement().satisfies(sub -> {
+            assertThat(sub.correct()).isFalse();
+            assertThat(sub.yourAnswer()).isEmpty();
+        });
+        assertThat(response.score()).isEqualByComparingTo("0");
     }
 
     @Test
@@ -260,6 +302,48 @@ class ExamGradingServiceTest {
                         new ExamApiDtos.SubmitRequest(List.of())),
                 ApiException.class);
         assertThat(ex.getCode()).isEqualTo("EXAM_ALREADY_SUBMITTED");
+    }
+
+    @Test
+    void practiceSubmissionIgnoresDeadlineAndReportsPracticeMode() {
+        Question mcq = bankQuestion(1L, "exam-m1", "MCQ", "Question?", "[\"a\",\"b\"]", "a");
+        stubPaperWith(mcq);
+        stubAttempt(0, 1);
+        attempt.setMode(ExamAttempt.MODE_PRACTICE);
+        attempt.setQuestionSnapshotJson(null);
+        attemptOf(Instant.now().minus(2, ChronoUnit.HOURS));
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(new ExamApiDtos.AnswerItem(1L, "a"))));
+
+        assertThat(response.mode()).isEqualTo(ExamAttempt.MODE_PRACTICE);
+        assertThat(response.overtime()).isFalse();
+        assertThat(response.elapsedSeconds()).isNull();
+        assertThat(response.score()).isEqualByComparingTo("2");
+        assertThat(attempt.getElapsedSeconds()).isNull();
+        assertThat(attempt.getOvertime()).isZero();
+        assertThat(attempt.getProgressJson()).isNull();
+    }
+
+    @Test
+    void gradingUsesTheStartSnapshotAfterTheLiveQuestionIsEdited() throws Exception {
+        stubAttempt(30, 60);
+        attempt.setQuestionSnapshotJson(objectMapper.writeValueAsString(List.of(
+                new ExamQuestionSnapshot(1L, "exam-old", "MCQ", "Old prompt: The service ___ down.",
+                        List.of("went", "goes"), "went", "old explanation", null, List.of(),
+                        new BigDecimal("2")))));
+        // 原地修改后的当前试卷已经换了题干和答案，但本次作答仍按开考快照判分。
+        Question edited = bankQuestion(1L, "exam-old", "MCQ", "New prompt: The service ___ down.",
+                "[\"went\",\"goes\"]", "goes");
+        stubPaperWith(edited);
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(new ExamApiDtos.AnswerItem(1L, "went"))));
+
+        ExamApiDtos.ResultItem result = response.results().get(0);
+        assertThat(result.correct()).isTrue();
+        assertThat(result.prompt()).isEqualTo("Old prompt: The service ___ down.");
+        assertThat(result.correctAnswer()).isEqualTo("went");
     }
 
     /* ---- fixtures ---- */

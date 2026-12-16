@@ -20,10 +20,12 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -53,7 +55,7 @@ public class ExamGradingService {
     private final ExamAttemptRepository attemptRepository;
     private final ExamAttemptQuestionRepository attemptQuestionRepository;
     private final ExamPaperRepository paperRepository;
-    private final ExamPaperQuestionRepository linkRepository;
+    private final ExamAttemptSnapshotService snapshotService;
     private final QuestionRepository questionRepository;
     private final QuestionAttemptRepository questionAttemptRepository;
     private final AiGateway aiGateway;
@@ -70,20 +72,33 @@ public class ExamGradingService {
                 .orElseThrow(() -> ApiException.notFound("EXAM_NOT_FOUND", "试卷不存在"));
 
         Instant now = Instant.now();
+        boolean practice = ExamAttempt.MODE_PRACTICE.equals(attempt.getMode());
         long durationSeconds = paper.getDurationMinutes() * 60L;
         long elapsed = now.getEpochSecond() - attempt.getStartedAt().getEpochSecond();
-        if (elapsed > durationSeconds + GRACE_SECONDS) {
+        if (!practice && elapsed > durationSeconds + GRACE_SECONDS) {
             throw ApiException.badRequest("EXAM_TIME_UP", "答题时间已结束且超过宽限期，无法判分；请重新开始一份作答");
         }
 
-        List<ExamPaperQuestion> links =
-                linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(paper.getId(), 0);
-        Map<Long, Question> questions = links.isEmpty() ? Map.of()
-                : questionRepository.findAllById(links.stream().map(ExamPaperQuestion::getQuestionId).toList())
-                        .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
+        List<ExamQuestionSnapshot> snapshots = snapshotService.read(attempt);
+        if (snapshots.isEmpty()) {
+            // 兼容上线前已开始、尚无快照的作答。
+            snapshots = snapshotService.snapshotsFromCurrentPaper(paper.getId());
+            attempt.setQuestionSnapshotJson(snapshotService.serialize(snapshots));
+            attemptRepository.save(attempt);
+        }
+        List<ExamPaperQuestion> links = snapshots.stream().map(this::gradingLink).toList();
+        Map<Long, Question> questions = snapshots.stream()
+                .collect(Collectors.toMap(ExamQuestionSnapshot::questionId,
+                        snapshot -> snapshotService.toQuestion(snapshot)));
         Map<Long, String> submitted = new HashMap<>();
+        Set<Long> skipped = new HashSet<>();
         for (ExamApiDtos.AnswerItem item : request.answers()) {
-            submitted.put(item.questionId(), item.answer() == null ? "" : item.answer());
+            if (item.skipped()) {
+                skipped.add(item.questionId());
+                submitted.put(item.questionId(), "");
+            } else {
+                submitted.put(item.questionId(), item.answer() == null ? "" : item.answer());
+            }
         }
 
         // Grade in paper order; queue non-blank subjective items for the AI batch.
@@ -94,7 +109,8 @@ public class ExamGradingService {
             if (question == null) {
                 continue;
             }
-            String answer = submitted.getOrDefault(link.getQuestionId(), "").trim();
+            boolean isSkipped = skipped.contains(link.getQuestionId());
+            String answer = isSkipped ? "" : submitted.getOrDefault(link.getQuestionId(), "").trim();
             GradedItem item = new GradedItem(link, question, answer);
             if (QuestionType.isComposite(question.getType())) {
                 gradeComposite(item);
@@ -103,25 +119,27 @@ public class ExamGradingService {
                     item.score = BigDecimal.ZERO;
                     item.correct = false;
                     item.judgedBy = ExamAttemptQuestion.JUDGED_BY_AI;
-                    item.feedback = "未作答，本题按 0 分计。";
+                    item.feedback = isSkipped ? "已标记不会做，本题按 0 分计。" : "未作答，本题按 0 分计。";
                 } else {
                     item.judgedBy = ExamAttemptQuestion.JUDGED_BY_AI;
                     forAi.add(item);
                 }
             } else {
-                boolean correct = gradeObjective(question, answer);
+                boolean correct = !isSkipped && gradeObjective(question, answer);
                 item.correct = correct;
                 item.score = correct ? link.getScore() : BigDecimal.ZERO;
                 item.judgedBy = ExamAttemptQuestion.JUDGED_BY_RULE;
-                item.feedback = correct ? "回答正确。" : "回答错误，见解析。";
+                item.feedback = correct ? "回答正确。"
+                        : isSkipped ? "已标记不会做，本题按错题计。" : "回答错误，见解析。";
             }
             graded.add(item);
         }
         Map<Integer, ExamDtos.ExamGradeVerdict> verdicts = gradeSubjectiveWithAi(userId, forAi);
 
         Instant submittedAt = now;
-        int elapsedSeconds = (int) Math.min(Integer.MAX_VALUE, Math.max(0, elapsed));
-        int overtime = elapsed > durationSeconds ? 1 : 0;
+        Integer elapsedSeconds = practice ? null
+                : (int) Math.min(Integer.MAX_VALUE, Math.max(0, elapsed));
+        int overtime = !practice && elapsed > durationSeconds ? 1 : 0;
         return transactionTemplate.execute(status ->
                 persist(attempt, paper, graded, forAi, verdicts, submittedAt, elapsedSeconds, overtime));
     }
@@ -135,9 +153,15 @@ public class ExamGradingService {
                 .orElseThrow(() -> ApiException.notFound("EXAM_NOT_FOUND", "试卷不存在"));
         List<ExamAttemptQuestion> rows =
                 attemptQuestionRepository.findByAttemptIdAndDeletedOrderByIdAsc(attemptId, 0);
-        Map<Long, Question> questions = rows.isEmpty() ? Map.of()
-                : questionRepository.findAllById(rows.stream().map(ExamAttemptQuestion::getQuestionId).toList())
-                        .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
+        Map<Long, Question> questions = new HashMap<>();
+        for (ExamQuestionSnapshot snapshot : snapshotService.read(attempt)) {
+            questions.put(snapshot.questionId(), snapshotService.toQuestion(snapshot));
+        }
+        if (questions.isEmpty() && !rows.isEmpty()) {
+            // 未经历编辑的旧作答可以直接回落到当前题目内容。
+            questions = questionRepository.findAllById(rows.stream().map(ExamAttemptQuestion::getQuestionId).toList())
+                    .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
+        }
         List<ExamApiDtos.ResultItem> results = new ArrayList<>();
         for (ExamAttemptQuestion row : rows) {
             Question question = questions.get(row.getQuestionId());
@@ -162,9 +186,21 @@ public class ExamGradingService {
         }
         return new ExamApiDtos.SubmitResponse(
                 attempt.getId(), paper.getId(), paper.getName(), ExamPaperService.tagLabel(paper.getTag()),
-                attempt.getStatus(), attempt.getScore(), attempt.getTotalScore(),
+                attempt.getStatus(), modeOf(attempt), attempt.getScore(), attempt.getTotalScore(),
                 attempt.getOvertime() != null && attempt.getOvertime() == 1,
                 attempt.getElapsedSeconds(), attempt.getSubmittedAt(), results);
+    }
+
+    private static String modeOf(ExamAttempt attempt) {
+        return ExamAttempt.MODE_PRACTICE.equals(attempt.getMode())
+                ? ExamAttempt.MODE_PRACTICE : ExamAttempt.MODE_EXAM;
+    }
+
+    private ExamPaperQuestion gradingLink(ExamQuestionSnapshot snapshot) {
+        ExamPaperQuestion link = new ExamPaperQuestion();
+        link.setQuestionId(snapshot.questionId());
+        link.setScore(snapshot.maxScore());
+        return link;
     }
 
     /** One batched exam-grade call; null/missing entries degrade to zero-score verdicts. */
@@ -210,7 +246,7 @@ public class ExamGradingService {
     private ExamApiDtos.SubmitResponse persist(ExamAttempt attempt, ExamPaper paper,
                                                List<GradedItem> graded, List<GradedItem> forAi,
                                                Map<Integer, ExamDtos.ExamGradeVerdict> verdicts,
-                                               Instant submittedAt, int elapsedSeconds, int overtime) {
+                                               Instant submittedAt, Integer elapsedSeconds, int overtime) {
         Map<GradedItem, ExamDtos.ExamGradeVerdict> aiVerdict = new HashMap<>();
         for (int i = 0; i < forAi.size(); i++) {
             aiVerdict.put(forAi.get(i), verdicts.get(i));
@@ -266,14 +302,14 @@ public class ExamGradingService {
         attempt.setSubmittedAt(submittedAt);
         attempt.setElapsedSeconds(elapsedSeconds);
         attempt.setOvertime(overtime);
+        attempt.setProgressJson(null);
         attempt.setScore(total.setScale(2, RoundingMode.HALF_UP));
-        attempt.setTotalScore(paper.getTotalScore());
         attemptRepository.save(attempt);
 
         return new ExamApiDtos.SubmitResponse(
                 attempt.getId(), paper.getId(), paper.getName(), ExamPaperService.tagLabel(paper.getTag()),
-                attempt.getStatus(), attempt.getScore(), attempt.getTotalScore(), overtime == 1,
-                elapsedSeconds, submittedAt, results);
+                attempt.getStatus(), modeOf(attempt), attempt.getScore(), attempt.getTotalScore(),
+                overtime == 1, elapsedSeconds, submittedAt, results);
     }
 
     private void applyAiVerdict(GradedItem item, ExamDtos.ExamGradeVerdict verdict) {

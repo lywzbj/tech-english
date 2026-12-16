@@ -263,7 +263,7 @@ onMounted(() => {
             <el-button :loading="lookupLoading" @click="lookup">查询</el-button>
           </template>
         </el-input>
-        <p class="lookup-hint">从内置技术词库中查询。阅读或做题时选中单词，也能直接加入生词本。</p>
+        <p class="lookup-hint">从系统离线词库中查询。阅读或做题时选中单词，也能直接加入生词本。</p>
       </div>
 
       <div v-if="lookupError" class="lookup-error">{{ lookupError }}</div>
@@ -271,14 +271,14 @@ onMounted(() => {
       <div v-if="lookupResult" class="lookup-result">
         <div class="lookup-head">
           <h3>{{ lookupResult.lemma }}</h3>
-          <span class="pill">{{ lookupResult.pos }}</span>
-          <span class="pill amber">{{ lookupResult.domain }}</span>
+          <span v-if="lookupResult.pos" class="pill">{{ lookupResult.pos }}</span>
+          <span v-if="lookupResult.domain" class="pill amber">{{ lookupResult.domain }}</span>
         </div>
-        <p class="lookup-phonetic">{{ lookupResult.phonetic }}</p>
-        <p class="lookup-zh">{{ lookupResult.definitionZh }}</p>
-        <p class="lookup-en">{{ lookupResult.definitionEn }}</p>
-        <p class="lookup-example">{{ lookupResult.exampleEn }}</p>
-        <p class="lookup-example-zh">{{ lookupResult.exampleZh }}</p>
+        <p v-if="lookupResult.phonetic" class="lookup-phonetic">{{ lookupResult.phonetic }}</p>
+        <p v-if="lookupResult.definitionZh" class="lookup-zh">{{ lookupResult.definitionZh }}</p>
+        <p v-if="lookupResult.definitionEn" class="lookup-en">{{ lookupResult.definitionEn }}</p>
+        <p v-if="lookupResult.exampleEn" class="lookup-example">{{ lookupResult.exampleEn }}</p>
+        <p v-if="lookupResult.exampleZh" class="lookup-example-zh">{{ lookupResult.exampleZh }}</p>
       </div>
 
       <template #footer>

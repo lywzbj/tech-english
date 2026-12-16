@@ -34,6 +34,10 @@ public class ExamPaper extends BaseEntity {
     @Column(nullable = false, length = 20)
     private String tag;
 
+    /** Optional concept-knowledge node this paper is sourced from. */
+    @Column(name = "concept_node_id")
+    private Long conceptNodeId;
+
     @Column(name = "duration_minutes", nullable = false)
     private Integer durationMinutes;
 

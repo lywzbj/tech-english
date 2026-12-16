@@ -3,6 +3,9 @@ package com.techenglish.exam;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.techenglish.common.ApiException;
+import com.techenglish.concept.ConceptNode;
+import com.techenglish.concept.ConceptNodeRepository;
+import com.techenglish.concept.ConceptNodeType;
 import com.techenglish.question.Question;
 import com.techenglish.question.QuestionRepository;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +18,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -33,6 +39,8 @@ public class ExamPaperService {
     private final ExamPaperQuestionRepository linkRepository;
     private final ExamAttemptRepository attemptRepository;
     private final QuestionRepository questionRepository;
+    private final ExamAttemptSnapshotService snapshotService;
+    private final ConceptNodeRepository conceptNodeRepository;
     private final ObjectMapper objectMapper;
 
     public List<ExamApiDtos.TagDto> tags() {
@@ -52,11 +60,18 @@ public class ExamPaperService {
                 .collect(Collectors.groupingBy(ExamPaperQuestion::getExamPaperId, Collectors.counting()));
         Map<Long, List<ExamAttempt>> history = attemptRepository
                 .findByUserIdAndDeletedOrderByIdDesc(userId, 0).stream()
+                .filter(attempt -> ExamAttempt.STATUS_SUBMITTED.equals(attempt.getStatus()))
                 .collect(Collectors.groupingBy(ExamAttempt::getExamPaperId));
+        Map<Long, String> conceptNames = conceptNames(papers.stream()
+                .map(ExamPaper::getConceptNodeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
         return papers.stream()
                 .map(paper -> {
                     List<ExamAttempt> attempts = history.getOrDefault(paper.getId(), List.of());
-                    return toSummary(paper,
+                    Long conceptId = paper.getConceptNodeId();
+                    String conceptName = conceptId == null ? null : conceptNames.get(conceptId);
+                    return toSummary(paper, conceptName,
                             questionCounts.getOrDefault(paper.getId(), 0L).intValue(),
                             attempts.size(),
                             bestScore(attempts));
@@ -71,10 +86,11 @@ public class ExamPaperService {
         paper.setUserId(userId);
         paper.setName(request.name().strip());
         paper.setTag(tag.name());
+        paper.setConceptNodeId(resolveConceptNodeId(request.conceptNodeId(), null));
         paper.setDurationMinutes(request.durationMinutes());
         paper.setTotalScore(BigDecimal.ZERO);
         paperRepository.save(paper);
-        return toSummary(paper, 0, 0, null);
+        return toSummary(paper, conceptName(paper.getConceptNodeId()), 0, 0, null);
     }
 
     @Transactional
@@ -82,12 +98,16 @@ public class ExamPaperService {
         ExamPaper paper = requirePaper(userId, paperId);
         paper.setName(request.name().strip());
         paper.setTag(requireTag(request.tag()).name());
+        paper.setConceptNodeId(resolveConceptNodeId(request.conceptNodeId(), paper.getConceptNodeId()));
         paper.setDurationMinutes(request.durationMinutes());
         paperRepository.save(paper);
         int questionCount = (int) linkRepository.countByExamPaperIdAndDeleted(paperId, 0);
         List<ExamAttempt> attempts = attemptRepository
-                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(paperId, userId, 0);
-        return toSummary(paper, questionCount, attempts.size(), bestScore(attempts));
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(paperId, userId, 0).stream()
+                .filter(attempt -> ExamAttempt.STATUS_SUBMITTED.equals(attempt.getStatus()))
+                .toList();
+        return toSummary(paper, conceptName(paper.getConceptNodeId()),
+                questionCount, attempts.size(), bestScore(attempts));
     }
 
     /** Soft-deletes the paper and its membership rows; bank questions stay for other papers. */
@@ -110,13 +130,16 @@ public class ExamPaperService {
                 linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(paperId, 0);
         List<ExamApiDtos.QuestionCard> cards = questionCards(links);
         List<ExamAttempt> attempts = attemptRepository
-                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(paperId, userId, 0);
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(paperId, userId, 0).stream()
+                .filter(attempt -> ExamAttempt.STATUS_SUBMITTED.equals(attempt.getStatus()))
+                .toList();
         List<ExamApiDtos.AttemptSummary> summaries = attempts.stream()
                 .map(attempt -> new ExamApiDtos.AttemptSummary(
                         attempt.getId(),
                         attempt.getStartedAt(),
                         attempt.getSubmittedAt(),
                         attempt.getStatus(),
+                        modeOf(attempt),
                         attempt.getScore(),
                         attempt.getTotalScore(),
                         attempt.getOvertime() != null && attempt.getOvertime() == 1,
@@ -124,6 +147,7 @@ public class ExamPaperService {
                 .toList();
         return new ExamApiDtos.PaperDetail(
                 paper.getId(), paper.getName(), paper.getTag(), tagLabel(paper.getTag()),
+                paper.getConceptNodeId(), conceptName(paper.getConceptNodeId()),
                 paper.getDurationMinutes(), paper.getTotalScore(), paper.getCreatedAt(),
                 cards, summaries);
     }
@@ -140,6 +164,7 @@ public class ExamPaperService {
         ExamPaperQuestion link = linkRepository
                 .findByExamPaperIdAndQuestionIdAndDeleted(paperId, questionId, 0)
                 .orElseThrow(() -> ApiException.notFound("EXAM_QUESTION_NOT_FOUND", "该题不在这份试卷中"));
+        snapshotService.freezeExistingAttempts(paperId);
         link.setDeleted(1);
         linkRepository.save(link);
         questionRepository.findById(questionId).ifPresent(question -> {
@@ -152,40 +177,230 @@ public class ExamPaperService {
         return detail(userId, paperId);
     }
 
-    /** Opens a new sitting; the client counts down from {@code deadline}. */
+    /**
+     * Opens a sitting. Practice reuses the learner's unfinished practice attempt
+     * together with its saved answers/progress and has no deadline; exam always
+     * starts fresh, drops any stale in-progress exam, and counts down to
+     * {@code deadline}.
+     */
     @Transactional
-    public ExamApiDtos.StartResponse start(Long userId, Long paperId) {
+    public ExamApiDtos.StartResponse start(Long userId, Long paperId, String rawMode) {
+        String mode = resolveMode(rawMode);
         ExamPaper paper = requirePaper(userId, paperId);
-        List<ExamPaperQuestion> links =
-                linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(paperId, 0);
-        if (links.isEmpty()) {
-            throw ApiException.badRequest("EXAM_EMPTY", "试卷还没有题目，请先导入 Word 试卷");
+        List<ExamAttempt> attempts = attemptRepository
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(paperId, userId, 0);
+
+        if (ExamAttempt.MODE_PRACTICE.equals(mode)) {
+            ExamAttempt existing = attempts.stream()
+                    .filter(attempt -> ExamAttempt.MODE_PRACTICE.equals(modeOf(attempt)))
+                    .filter(attempt -> ExamAttempt.STATUS_IN_PROGRESS.equals(attempt.getStatus()))
+                    .findFirst()
+                    .orElse(null);
+            if (existing != null) {
+                List<ExamQuestionSnapshot> snapshots = snapshotService.read(existing);
+                if (snapshots.isEmpty()) {
+                    snapshots = snapshotService.snapshotsForLinks(liveLinks(paperId));
+                    if (!snapshots.isEmpty()) {
+                        existing.setQuestionSnapshotJson(snapshotService.serialize(snapshots));
+                        existing.setTotalScore(totalOf(snapshots));
+                        attemptRepository.save(existing);
+                    }
+                }
+                if (!snapshots.isEmpty()) {
+                    return startResponse(existing, paper, snapshots, readProgress(existing), true);
+                }
+            }
+            List<ExamQuestionSnapshot> snapshots = snapshotsForNewSitting(paperId);
+            return createAttempt(userId, paper, mode, snapshots, List.of(), 0);
         }
+
+        // 考试中途返回不留快照：新开一场考试前先清理同一试卷遗留的进行中考试。
+        for (ExamAttempt stale : attempts) {
+            if (ExamAttempt.MODE_EXAM.equals(modeOf(stale))
+                    && ExamAttempt.STATUS_IN_PROGRESS.equals(stale.getStatus())) {
+                softDeleteAttempt(stale);
+            }
+        }
+        List<ExamQuestionSnapshot> snapshots = snapshotsForNewSitting(paperId);
+        return createAttempt(userId, paper, mode, snapshots, List.of(), 0);
+    }
+
+    /** Saves practice answers plus the current question index so the next visit resumes in place. */
+    @Transactional
+    public void saveProgress(Long userId, Long attemptId, ExamApiDtos.SaveProgressRequest request) {
+        ExamAttempt attempt = attemptRepository.findByIdAndUserIdAndDeleted(attemptId, userId, 0)
+                .orElseThrow(() -> ApiException.notFound("EXAM_ATTEMPT_NOT_FOUND", "作答记录不存在"));
+        if (!ExamAttempt.MODE_PRACTICE.equals(modeOf(attempt))) {
+            throw ApiException.badRequest("EXAM_NOT_PRACTICE", "只有练习模式可以保存进度");
+        }
+        if (!ExamAttempt.STATUS_IN_PROGRESS.equals(attempt.getStatus())) {
+            throw ApiException.conflict("EXAM_ALREADY_SUBMITTED", "这份练习已经提交，不能再保存进度");
+        }
+        List<ExamQuestionSnapshot> snapshots = snapshotService.read(attempt);
+        Set<Long> validIds = snapshots.stream()
+                .map(ExamQuestionSnapshot::questionId)
+                .collect(Collectors.toSet());
+        List<ExamApiDtos.AnswerItem> raw = request.answers() == null
+                ? List.of() : request.answers();
+        List<ExamApiDtos.AnswerItem> cleaned = raw.stream()
+                .filter(item -> item != null && item.questionId() != null)
+                .filter(item -> validIds.isEmpty() || validIds.contains(item.questionId()))
+                .map(ExamPaperService::normalizeAnswer)
+                .toList();
+        int maxIndex = Math.max(0, snapshots.size() - 1);
+        int lastIndex = request.lastQuestionIndex() == null ? 0
+                : Math.max(0, Math.min(request.lastQuestionIndex(), maxIndex));
+        try {
+            attempt.setProgressJson(objectMapper.writeValueAsString(
+                    new StoredProgress(cleaned, lastIndex)));
+        } catch (Exception ex) {
+            throw ApiException.badRequest("EXAM_PROGRESS_SAVE_FAILED", "保存练习进度失败，请重试");
+        }
+        attemptRepository.save(attempt);
+    }
+
+    /** Discards one unsubmitted exam sitting without retaining its snapshot. */
+    @Transactional
+    public void abandon(Long userId, Long attemptId) {
+        attemptRepository.findByIdAndUserIdAndDeleted(attemptId, userId, 0)
+                .ifPresent(attempt -> {
+                    if (!ExamAttempt.MODE_EXAM.equals(modeOf(attempt))) {
+                        return;
+                    }
+                    if (!ExamAttempt.STATUS_IN_PROGRESS.equals(attempt.getStatus())) {
+                        return;
+                    }
+                    softDeleteAttempt(attempt);
+                });
+    }
+
+    private ExamApiDtos.StartResponse createAttempt(Long userId, ExamPaper paper, String mode,
+                                                    List<ExamQuestionSnapshot> snapshots,
+                                                    List<ExamApiDtos.AnswerItem> savedAnswers,
+                                                    int lastQuestionIndex) {
         Instant startedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         ExamAttempt attempt = new ExamAttempt();
         attempt.setUserId(userId);
-        attempt.setExamPaperId(paperId);
+        attempt.setExamPaperId(paper.getId());
+        attempt.setMode(mode);
         attempt.setStatus(ExamAttempt.STATUS_IN_PROGRESS);
         attempt.setStartedAt(startedAt);
         attempt.setTotalScore(paper.getTotalScore());
+        attempt.setQuestionSnapshotJson(snapshotService.serialize(snapshots));
         attemptRepository.save(attempt);
+        return startResponse(attempt, paper, snapshots,
+                new StoredProgress(savedAnswers, lastQuestionIndex), false);
+    }
 
-        Map<Long, Question> questions = questionsByIds(links);
-        List<ExamApiDtos.ExamQuestionView> views = new ArrayList<>();
-        for (ExamPaperQuestion link : links) {
-            Question question = questions.get(link.getQuestionId());
-            if (question == null || question.getDeleted() == 1) {
-                continue;
-            }
-            views.add(new ExamApiDtos.ExamQuestionView(
-                    question.getId(), question.getType(), question.getPrompt(),
-                    readOptions(question.getOptionsJson()), link.getScore(),
-                    question.getMaterial(), subViews(question.getSubQuestionsJson())));
-        }
+    private ExamApiDtos.StartResponse startResponse(ExamAttempt attempt, ExamPaper paper,
+                                                    List<ExamQuestionSnapshot> snapshots,
+                                                    StoredProgress progress, boolean resumed) {
         return new ExamApiDtos.StartResponse(
                 attempt.getId(), paper.getId(), paper.getName(), tagLabel(paper.getTag()),
-                paper.getDurationMinutes(), paper.getTotalScore(), startedAt,
-                startedAt.plusSeconds(paper.getDurationMinutes() * 60L), views);
+                modeOf(attempt), paper.getDurationMinutes(), attempt.getTotalScore(),
+                attempt.getStartedAt(), deadlineFor(attempt, paper), resumed,
+                progress.answers(), progress.lastQuestionIndex(), questionViews(snapshots));
+    }
+
+    private List<ExamQuestionSnapshot> snapshotsForNewSitting(Long paperId) {
+        List<ExamPaperQuestion> links = liveLinks(paperId);
+        if (links.isEmpty()) {
+            throw ApiException.badRequest("EXAM_EMPTY", "试卷还没有题目，请先导入或新增题目");
+        }
+        List<ExamQuestionSnapshot> snapshots = snapshotService.snapshotsForLinks(links);
+        if (snapshots.isEmpty()) {
+            throw ApiException.badRequest("EXAM_EMPTY", "试卷还没有可用题目");
+        }
+        return snapshots;
+    }
+
+    private List<ExamPaperQuestion> liveLinks(Long paperId) {
+        return linkRepository.findByExamPaperIdAndDeletedOrderBySortOrderAsc(paperId, 0);
+    }
+
+    private List<ExamApiDtos.ExamQuestionView> questionViews(List<ExamQuestionSnapshot> snapshots) {
+        return snapshots.stream()
+                .map(snapshot -> new ExamApiDtos.ExamQuestionView(
+                        snapshot.questionId(), snapshot.type(), snapshot.prompt(),
+                        snapshot.options() == null ? List.of() : snapshot.options(),
+                        snapshot.maxScore(), snapshot.material(),
+                        snapshot.subQuestions() == null ? List.of()
+                                : snapshot.subQuestions().stream()
+                                        .map(sub -> new ExamApiDtos.SubQuestionView(
+                                                sub.stem(),
+                                                sub.options() == null ? List.of() : sub.options()))
+                                        .toList()))
+                .toList();
+    }
+
+    private StoredProgress readProgress(ExamAttempt attempt) {
+        String json = attempt.getProgressJson();
+        if (json == null || json.isBlank()) {
+            return new StoredProgress(List.of(), 0);
+        }
+        try {
+            StoredProgress stored = objectMapper.readValue(json, StoredProgress.class);
+            if (stored == null) {
+                return new StoredProgress(List.of(), 0);
+            }
+            List<ExamApiDtos.AnswerItem> answers = stored.answers() == null ? List.of()
+                    : stored.answers().stream()
+                            .filter(item -> item != null && item.questionId() != null)
+                            .map(ExamPaperService::normalizeAnswer)
+                            .toList();
+            return new StoredProgress(answers, Math.max(0, stored.lastQuestionIndex()));
+        } catch (Exception ex) {
+            return new StoredProgress(List.of(), 0);
+        }
+    }
+
+    private void softDeleteAttempt(ExamAttempt attempt) {
+        attempt.setDeleted(1);
+        attempt.setQuestionSnapshotJson(null);
+        attempt.setProgressJson(null);
+        attemptRepository.save(attempt);
+    }
+
+    private static Instant deadlineFor(ExamAttempt attempt, ExamPaper paper) {
+        if (!ExamAttempt.MODE_EXAM.equals(modeOf(attempt))) {
+            return null;
+        }
+        return attempt.getStartedAt().plusSeconds(paper.getDurationMinutes() * 60L);
+    }
+
+    private static BigDecimal totalOf(List<ExamQuestionSnapshot> snapshots) {
+        return snapshots.stream()
+                .map(snapshot -> snapshot.maxScore() == null ? BigDecimal.ZERO : snapshot.maxScore())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static String resolveMode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return ExamAttempt.MODE_EXAM;
+        }
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
+            case ExamAttempt.MODE_PRACTICE -> ExamAttempt.MODE_PRACTICE;
+            case ExamAttempt.MODE_EXAM -> ExamAttempt.MODE_EXAM;
+            default -> throw ApiException.badRequest(
+                    "EXAM_MODE_INVALID", "做题模式无效，仅支持练习或考试");
+        };
+    }
+
+    private static String modeOf(ExamAttempt attempt) {
+        return ExamAttempt.MODE_PRACTICE.equals(attempt.getMode())
+                ? ExamAttempt.MODE_PRACTICE : ExamAttempt.MODE_EXAM;
+    }
+
+    /** Skipped rows carry no answer payload; keep the marker but clear any text. */
+    private static ExamApiDtos.AnswerItem normalizeAnswer(ExamApiDtos.AnswerItem item) {
+        boolean skipped = item.skipped();
+        return new ExamApiDtos.AnswerItem(
+                item.questionId(),
+                skipped ? "" : (item.answer() == null ? "" : item.answer()),
+                skipped);
+    }
+
+    private record StoredProgress(List<ExamApiDtos.AnswerItem> answers, int lastQuestionIndex) {
     }
 
     public ExamPaper requirePaper(Long userId, Long paperId) {
@@ -270,10 +485,51 @@ public class ExamPaperService {
         return tag;
     }
 
-    private ExamApiDtos.PaperSummary toSummary(ExamPaper paper, int questionCount,
-                                               int attemptCount, BigDecimal bestScore) {
+    /**
+     * Associates a paper with a KNOWLEDGE node. Re-submitting the paper's
+     * existing id is allowed even if that node has since been deleted, so
+     * editing unrelated fields never fails on a stale association.
+     */
+    private Long resolveConceptNodeId(Long requestedId, Long currentId) {
+        if (requestedId == null) {
+            return null;
+        }
+        if (requestedId.equals(currentId)) {
+            return requestedId;
+        }
+        ConceptNode node = conceptNodeRepository.findById(requestedId)
+                .orElseThrow(() -> ApiException.badRequest(
+                        "EXAM_CONCEPT_NOT_FOUND", "关联的概念知识点不存在"));
+        if (node.getNodeType() != ConceptNodeType.KNOWLEDGE) {
+            throw ApiException.badRequest(
+                    "EXAM_CONCEPT_NOT_KNOWLEDGE", "只能关联概念知识节点");
+        }
+        return node.getId();
+    }
+
+    private String conceptName(Long conceptNodeId) {
+        if (conceptNodeId == null) {
+            return null;
+        }
+        return conceptNodeRepository.findById(conceptNodeId)
+                .map(ConceptNode::getName)
+                .orElse(null);
+    }
+
+    private Map<Long, String> conceptNames(Set<Long> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return conceptNodeRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(ConceptNode::getId, ConceptNode::getName));
+    }
+
+    private ExamApiDtos.PaperSummary toSummary(ExamPaper paper, String conceptName,
+                                               int questionCount, int attemptCount,
+                                               BigDecimal bestScore) {
         return new ExamApiDtos.PaperSummary(
                 paper.getId(), paper.getName(), paper.getTag(), tagLabel(paper.getTag()),
+                paper.getConceptNodeId(), conceptName,
                 paper.getDurationMinutes(), paper.getTotalScore(), questionCount,
                 paper.getUpdatedAt(), attemptCount, bestScore);
     }

@@ -25,6 +25,9 @@ public class ExamAttempt extends BaseEntity {
     public static final String STATUS_IN_PROGRESS = "IN_PROGRESS";
     public static final String STATUS_SUBMITTED = "SUBMITTED";
 
+    public static final String MODE_PRACTICE = "PRACTICE";
+    public static final String MODE_EXAM = "EXAM";
+
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
@@ -33,6 +36,10 @@ public class ExamAttempt extends BaseEntity {
 
     @Column(nullable = false, length = 20)
     private String status = STATUS_IN_PROGRESS;
+
+    /** 练习（不限时、可续做）或考试（限时、交卷才留存记录）。 */
+    @Column(nullable = false, length = 20)
+    private String mode = MODE_EXAM;
 
     @Column(name = "started_at", nullable = false)
     private Instant startedAt;
@@ -52,4 +59,12 @@ public class ExamAttempt extends BaseEntity {
 
     @Column(name = "total_score", nullable = false, precision = 6, scale = 2)
     private BigDecimal totalScore = BigDecimal.ZERO;
+
+    /** 开考时的题目快照 JSON；历史成绩与判分只读它，不再读试卷当前题目。 */
+    @Column(name = "question_snapshot_json", columnDefinition = "TEXT")
+    private String questionSnapshotJson;
+
+    /** 练习模式的作答进度 JSON（答案列表 + 当前题序号），考试模式不写。 */
+    @Column(name = "progress_json", columnDefinition = "TEXT")
+    private String progressJson;
 }

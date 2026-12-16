@@ -203,20 +203,6 @@ onMounted(load)
       <template v-else>
         <div class="focus-bar card">
           <div class="answered-chip">{{ answeredCount }} / {{ paper.totalQuestions }} 已作答</div>
-          <div class="focus-nav">
-            <el-button plain size="small" :disabled="focusIndex === 0" @click="step(-1)">
-              上一题
-            </el-button>
-            <span>第 {{ focusIndex + 1 }} 题 · 共 {{ paper.totalQuestions }} 题</span>
-            <el-button
-              plain
-              size="small"
-              :disabled="focusIndex >= paper.questions.length - 1"
-              @click="step(1)"
-            >
-              下一题
-            </el-button>
-          </div>
         </div>
 
         <div v-if="currentQuestion" class="focus-question card">
@@ -258,6 +244,21 @@ onMounted(load)
               <span class="pill">{{ examTypeLabel(currentQuestion.type) }}</span>
             </template>
           </QuestionOpen>
+        </div>
+
+        <div class="focus-nav">
+          <el-button plain size="small" :disabled="focusIndex === 0" @click="step(-1)">
+            上一题
+          </el-button>
+          <span>第 {{ focusIndex + 1 }} 题 · 共 {{ paper.totalQuestions }} 题</span>
+          <el-button
+            plain
+            size="small"
+            :disabled="focusIndex >= paper.questions.length - 1"
+            @click="step(1)"
+          >
+            下一题
+          </el-button>
         </div>
 
         <div class="submit-bar card">
@@ -436,7 +437,9 @@ onMounted(load)
 .focus-nav {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
+  margin-top: 12px;
 }
 
 .focus-question {

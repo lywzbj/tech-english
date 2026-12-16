@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildParentOptions, findConceptNode, flattenConceptTree } from './conceptTree'
+import { buildConceptSelectOptions, buildParentOptions, findConceptNode, flattenConceptTree } from './conceptTree'
 import type { ConceptTreeNode } from '@/types/api'
 
 function sampleTree(): ConceptTreeNode {
@@ -66,5 +66,13 @@ describe('concept tree helpers', () => {
   it('keeps every node when nothing is excluded', () => {
     const options = buildParentOptions(sampleTree())
     expect(options[0].children.map((node) => node.name)).toEqual(['英语', '计算机网络'])
+  })
+
+  it('enables only knowledge nodes for the exam source selector', () => {
+    const options = buildConceptSelectOptions(sampleTree())
+    expect(options[0].disabled).toBe(true)
+    expect(options[0].children[0].disabled).toBe(true)
+    expect(options[0].children[0].children[0].disabled).toBe(false)
+    expect(options[0].children[1].disabled).toBe(false)
   })
 })
