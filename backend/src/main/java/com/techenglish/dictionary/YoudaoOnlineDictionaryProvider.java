@@ -201,13 +201,22 @@ public class YoudaoOnlineDictionaryProvider implements DictionaryProvider {
     }
 
     /**
-     * 解析 jsonapi 响应中的 {@code ec} 词条；响应里只有 web_trans 等其它分区时
-     * 视为未收录（返回 empty，由上层切换离线词库）。
+     * 解析 jsonapi 响应：优先英中区 {@code ec}，没有时尝试英英区 {@code ee}；
+     * 两者都没有（如响应里只有 web_trans）视为未收录，由上层切换离线词库。
      */
     Optional<DictionaryDtos.Entry> parseEntry(JsonNode root, String query) {
         if (root == null || !root.isObject()) {
             return Optional.empty();
         }
+        Optional<DictionaryDtos.Entry> ecEntry = parseEcEntry(root, query);
+        if (ecEntry.isPresent()) {
+            return ecEntry;
+        }
+        return parseEeEntry(root, query);
+    }
+
+    /** 解析英中分区的 ec 词条（en2ch）。 */
+    private Optional<DictionaryDtos.Entry> parseEcEntry(JsonNode root, String query) {
         JsonNode ec = root.path("ec");
         if (!ec.isObject()) {
             return Optional.empty();
@@ -258,6 +267,78 @@ public class YoudaoOnlineDictionaryProvider implements DictionaryProvider {
                 PROVIDER_NAME,
                 readExamTypes(ec),
                 readWordForms(wordNode),
+                readPhrases(root),
+                readSynonyms(root)));
+    }
+
+    /**
+     * 解析英英分区的 ee 词条（en2en，WordNet）。只在 ec 缺失时作为兜底返回；
+     * 每条释义带词性前缀，和英中释义的展示格式保持一致。
+     */
+    private Optional<DictionaryDtos.Entry> parseEeEntry(JsonNode root, String query) {
+        JsonNode ee = root.path("ee");
+        if (!ee.isObject()) {
+            return Optional.empty();
+        }
+        JsonNode wordNode = pickWordNode(ee.path("word"), query);
+        if (wordNode == null) {
+            return Optional.empty();
+        }
+
+        String wordHead = cleanText(firstText(wordNode.path("return-phrase").path("l").path("i")));
+        if (wordHead.isEmpty()) {
+            wordHead = cleanText(firstText(wordNode.get("return-phrase")));
+        }
+        if (wordHead.isEmpty()) {
+            wordHead = clean(query);
+        }
+        if (wordHead.isEmpty()) {
+            return Optional.empty();
+        }
+
+        String phone = cleanText(firstText(wordNode.get("phone")));
+        List<String> phonetics = phone.isEmpty() ? List.of() : List.of(phone);
+        List<DictionaryDtos.Sense> senses = new ArrayList<>();
+        JsonNode trs = wordNode.path("trs");
+        if (trs.isArray()) {
+            for (JsonNode trsItem : trs) {
+                String pos = cleanText(firstText(trsItem.path("pos")));
+                List<String> lines = new ArrayList<>();
+                JsonNode tr = trsItem.path("tr");
+                if (tr.isArray()) {
+                    for (JsonNode trItem : tr) {
+                        if (trItem.isObject()) {
+                            collectStrings(lines, trItem.path("l").path("i"));
+                        } else {
+                            collectStrings(lines, trItem);
+                        }
+                    }
+                } else {
+                    collectStrings(lines, tr.path("l").path("i"));
+                }
+                for (String line : lines) {
+                    String text = pos.isEmpty() || line.startsWith(pos) ? line : pos + " " + line;
+                    senses.add(new DictionaryDtos.Sense(senses.size(), text));
+                }
+            }
+        }
+        if (senses.isEmpty()) {
+            return Optional.empty();
+        }
+
+        JsonNode ec = root.path("ec");
+        return Optional.of(new DictionaryDtos.Entry(
+                syntheticId(wordHead),
+                wordHead,
+                "en",
+                "en2en",
+                phone,
+                "",
+                phonetics,
+                senses,
+                PROVIDER_NAME,
+                readExamTypes(ec),
+                List.of(),
                 readPhrases(root),
                 readSynonyms(root)));
     }

@@ -3,7 +3,6 @@ package com.techenglish.dictionary;
 import com.techenglish.common.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -11,14 +10,14 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 查词路由：默认走有道在线词典，网络不可用、在线未收录或处于失败冷却期时
- * 自动回退到有道离线词库。
+ * 在线/离线查词路由：默认走有道在线词典，网络不可用、在线未收录或处于失败
+ * 冷却期时自动回退到有道离线词库。上层 {@link CachedDictionaryProvider} 会先查
+ * 主库全局单词缓存表，再委托到这里。
  *
  * <p>联想、按词性批量取词依赖离线索引，仍固定委托给离线实现。在线命中且离线
  * 词库也有同一词头时，会沿用离线词条的 id，保证单词标签等依赖数字 id 的功能
  * 在在线/离线切换前后保持一致。</p>
  */
-@Primary
 @Component
 public class FallbackDictionaryProvider implements DictionaryProvider {
 

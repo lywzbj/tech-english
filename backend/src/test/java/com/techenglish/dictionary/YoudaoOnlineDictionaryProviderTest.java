@@ -199,6 +199,57 @@ class YoudaoOnlineDictionaryProviderTest {
     }
 
     @Test
+    void fallsBackToEeWordNetEntryWhenEcIsMissing() {
+        responseBody = """
+                {
+                  "ee": {
+                    "source": {"name": "WordNet"},
+                    "word": {
+                      "trs": [{
+                        "pos": "n.",
+                        "tr": [{"l": {"i": "good luck in making unexpected and fortunate discoveries"}}]
+                      }],
+                      "phone": ",serən'dipəti",
+                      "return-phrase": {"l": {"i": "serendipity"}}
+                    }
+                  }
+                }
+                """;
+
+        DictionaryDtos.Entry entry = provider.findByWord("serendipity").orElseThrow();
+
+        assertThat(entry.word()).isEqualTo("serendipity");
+        assertThat(entry.direction()).isEqualTo("en2en");
+        assertThat(entry.provider()).isEqualTo(YoudaoOnlineDictionaryProvider.PROVIDER_NAME);
+        assertThat(entry.phonetics()).containsExactly(",serən'dipəti");
+        assertThat(entry.senses()).extracting(DictionaryDtos.Sense::text)
+                .containsExactly("n. good luck in making unexpected and fortunate discoveries");
+        assertThat(entry.id()).isEqualTo(YoudaoOnlineDictionaryProvider.syntheticId("serendipity"));
+    }
+
+    @Test
+    void prefersEcOverEeWhenBothArePresent() {
+        responseBody = """
+                {
+                  "ec": {"word": [{
+                    "trs": [{"tr": [{"l": {"i": ["n. 意外发现珍奇事物的本领"]}}]}],
+                    "return-phrase": {"l": {"i": "serendipity"}}
+                  }]},
+                  "ee": {"word": {
+                    "trs": [{"pos": "n.", "tr": [{"l": {"i": "good luck"}}]}],
+                    "return-phrase": {"l": {"i": "serendipity"}}
+                  }}
+                }
+                """;
+
+        DictionaryDtos.Entry entry = provider.findByWord("serendipity").orElseThrow();
+
+        assertThat(entry.direction()).isEqualTo("en2ch");
+        assertThat(entry.senses()).extracting(DictionaryDtos.Sense::text)
+                .containsExactly("n. 意外发现珍奇事物的本领");
+    }
+
+    @Test
     void suggestAndListByPosAreEmptyOnOnlineProvider() {
         assertThat(provider.suggest("app", 10)).isEmpty();
         assertThat(provider.listByPos("n", 10)).isEmpty();

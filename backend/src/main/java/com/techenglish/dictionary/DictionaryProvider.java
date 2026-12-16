@@ -7,9 +7,11 @@ import java.util.Optional;
  * 词典查询的通用接口。业务模块（生词本、阅读、搜索等）应依赖本接口，
  * 而不是直接依赖某个在线接口、离线库或表结构。
  *
- * <p>当前实现：{@link YoudaoOnlineDictionaryProvider} 默认查在线有道词典，
- * {@link YoudaoOfflineDictionaryProvider} 在断网或未收录时兜底，
- * {@link FallbackDictionaryProvider}（{@code @Primary}）负责路由。</p>
+ * <p>当前实现：{@link CachedDictionaryProvider}（{@code @Primary}）先查主库全局
+ * 单词缓存表，命中直接返回，未命中交给 {@link FallbackDictionaryProvider}；
+ * 后者优先 {@link YoudaoOnlineDictionaryProvider} 在线有道词典，
+ * {@link YoudaoOfflineDictionaryProvider} 在断网或未收录时兜底。在线/离线结果
+ * 返回后异步写入缓存表。</p>
  *
  * <p>实现方自行处理可用性：{@link #isAvailable()} 为 false 时，
  * 查询方法会抛出 503（{@code DICTIONARY_UNAVAILABLE}）。</p>
