@@ -541,7 +541,8 @@ export interface DictionaryTagAssignRequest {
 }
 
 export interface VocabLookup {
-  vocabId: number
+  /** 离线词库命中但尚未写入生词词条时为 null */
+  vocabId: number | null
   lemma: string
   pos: string
   phonetic: string

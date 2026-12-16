@@ -1,6 +1,8 @@
 package com.techenglish.vocabulary;
 
 import com.techenglish.common.ApiException;
+import com.techenglish.dictionary.DictionaryDtos;
+import com.techenglish.dictionary.DictionaryProvider;
 import com.techenglish.plan.LearningEventService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -10,22 +12,35 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class VocabularyService {
 
+    /** 离线词库释义形如「n. 苹果；苹果树」，与前端词条详情的拆分规则保持一致。 */
+    private static final Pattern SENSE_POS = Pattern.compile(
+            "^([A-Za-z]+\\.(?:\\s*[&/,]\\s*[A-Za-z]+\\.)*)\\s+(.+)$", Pattern.DOTALL);
+    private static final int MAX_POS_CHARS = 20;
+    private static final int MAX_PHONETIC_CHARS = 80;
+    private static final String DICTIONARY_DOMAIN = "OFFLINE";
+
     private final VocabEntryRepository entryRepository;
     private final UserVocabRepository userVocabRepository;
     private final VocabReviewRepository reviewRepository;
     private final SrsScheduler srsScheduler;
     private final LearningEventService learningEventService;
+    private final DictionaryProvider dictionaryProvider;
 
     @Transactional
     public VocabularyDtos.DueResponse due(Long userId, int limit) {
@@ -101,7 +116,8 @@ public class VocabularyService {
     public VocabularyDtos.VocabCard add(Long userId, VocabularyDtos.AddVocabRequest request) {
         String lemma = request.lemma().trim();
         VocabEntry entry = entryRepository.findByLemmaIgnoreCase(lemma)
-                .orElseGet(() -> createReadingEntry(lemma, request));
+                .map(this::enrichExistingEntry)
+                .orElseGet(() -> createEntry(lemma, request));
         UserVocab item = userVocabRepository.findByUserIdAndVocabId(userId, entry.getId())
                 .orElseGet(() -> {
                     UserVocab created = new UserVocab();
@@ -163,37 +179,180 @@ public class VocabularyService {
 
     @Transactional(readOnly = true)
     public VocabularyDtos.LookupResponse lookup(Long userId, String lemma) {
-        VocabEntry entry = entryRepository.findByLemmaIgnoreCase(lemma.trim())
+        String word = lemma == null ? "" : lemma.trim();
+        Optional<VocabEntry> existing = entryRepository.findByLemmaIgnoreCase(word);
+        if (existing.isPresent()) {
+            VocabEntry entry = existing.get();
+            boolean inDeck = userVocabRepository.findByUserIdAndVocabId(userId, entry.getId()).isPresent();
+            DictionaryData dict = hasDictionaryGap(entry) ? readDictionary(entry.getLemma()) : null;
+            return new VocabularyDtos.LookupResponse(
+                    entry.getId(),
+                    entry.getLemma(),
+                    firstNonBlank(entry.getPos(), dict == null ? "" : dict.pos()),
+                    firstNonBlank(entry.getPhonetic(), dict == null ? "" : dict.phonetic()),
+                    trimToEmpty(entry.getDefinitionEn()),
+                    firstNonBlank(entry.getDefinitionZh(), dict == null ? "" : dict.definitionZh()),
+                    entry.getExampleEn(),
+                    entry.getExampleZh(),
+                    entry.getCategory(),
+                    entry.getDomain(),
+                    inDeck
+            );
+        }
+        DictionaryDtos.Entry dictionaryEntry = findDictionaryEntry(word)
                 .orElseThrow(() -> ApiException.notFound("WORD_NOT_FOUND", "词库中暂时没有这个词"));
-        boolean inDeck = userVocabRepository.findByUserIdAndVocabId(userId, entry.getId()).isPresent();
+        DictionaryData dict = toDictionaryData(dictionaryEntry);
         return new VocabularyDtos.LookupResponse(
-                entry.getId(), entry.getLemma(), entry.getPos(), entry.getPhonetic(),
-                entry.getDefinitionEn(), entry.getDefinitionZh(), entry.getExampleEn(),
-                entry.getExampleZh(), entry.getCategory(), entry.getDomain(), inDeck
+                null,
+                dictionaryEntry.word(),
+                dict.pos(),
+                dict.phonetic(),
+                "",
+                dict.definitionZh(),
+                null,
+                null,
+                "GENERAL",
+                DICTIONARY_DOMAIN,
+                false
         );
     }
 
     /**
-     * Words met while reading may not be in the curated seed dictionary. They are
-     * still worth collecting, so create a reading-sourced entry with whatever
-     * definition the client supplied; an empty definition is allowed and can be
-     * enriched later without touching the learner's SRS state.
+     * Creates a word entry for a word outside the curated seed vocabulary.
+     * Definitions come from the offline dictionary first (falling back to any
+     * client-supplied definition, e.g. an AI explanation in reading); when the
+     * dictionary is unavailable an empty definition is still accepted so that
+     * collecting a word never blocks on lookup.
      */
-    private VocabEntry createReadingEntry(String lemma, VocabularyDtos.AddVocabRequest request) {
+    private VocabEntry createEntry(String lemma, VocabularyDtos.AddVocabRequest request) {
+        DictionaryData dict = readDictionary(lemma);
         VocabEntry entry = new VocabEntry();
         entry.setLemma(lemma);
-        entry.setPos(trimToEmpty(request.pos()));
+        entry.setPos(firstNonBlank(request.pos(), dict == null ? "" : dict.pos()));
+        entry.setPhonetic(dict == null ? "" : dict.phonetic());
         entry.setDefinitionEn(trimToEmpty(request.definitionEn()));
-        entry.setDefinitionZh(trimToEmpty(request.definitionZh()));
+        entry.setDefinitionZh(firstNonBlank(request.definitionZh(), dict == null ? "" : dict.definitionZh()));
         entry.setCategory("GENERAL");
-        entry.setDomain("READING");
+        entry.setDomain(dict == null ? "READING" : DICTIONARY_DOMAIN);
         entry.setSource(request.origin() == null || request.origin().isBlank()
                 ? "READING" : request.origin().trim());
         return entryRepository.save(entry);
     }
 
+    /**
+     * Older reading/practice-sourced entries may have empty definitions. Fill any
+     * gaps from the offline dictionary without touching the learner's SRS state.
+     */
+    private VocabEntry enrichExistingEntry(VocabEntry entry) {
+        if (!hasDictionaryGap(entry)) {
+            return entry;
+        }
+        DictionaryData dict = readDictionary(entry.getLemma());
+        if (dict == null) {
+            return entry;
+        }
+        boolean changed = false;
+        if (isBlank(entry.getPos()) && !dict.pos().isEmpty()) {
+            entry.setPos(dict.pos());
+            changed = true;
+        }
+        if (isBlank(entry.getPhonetic()) && !dict.phonetic().isEmpty()) {
+            entry.setPhonetic(dict.phonetic());
+            changed = true;
+        }
+        if (isBlank(entry.getDefinitionZh()) && !dict.definitionZh().isEmpty()) {
+            entry.setDefinitionZh(dict.definitionZh());
+            changed = true;
+        }
+        return changed ? entryRepository.save(entry) : entry;
+    }
+
+    private Optional<DictionaryDtos.Entry> findDictionaryEntry(String lemma) {
+        if (isBlank(lemma) || !dictionaryProvider.isAvailable()) {
+            return Optional.empty();
+        }
+        try {
+            return dictionaryProvider.findByWord(lemma);
+        } catch (RuntimeException ex) {
+            // 词典故障不应阻塞收词 / 查询降级到「词库没有」。
+            return Optional.empty();
+        }
+    }
+
+    private DictionaryData readDictionary(String lemma) {
+        return findDictionaryEntry(lemma).map(VocabularyService::toDictionaryData).orElse(null);
+    }
+
+    private static DictionaryData toDictionaryData(DictionaryDtos.Entry entry) {
+        Set<String> posParts = new LinkedHashSet<>();
+        List<String> definitions = new ArrayList<>();
+        if (entry.senses() != null) {
+            for (DictionaryDtos.Sense sense : entry.senses()) {
+                if (sense == null || sense.text() == null) {
+                    continue;
+                }
+                String text = sense.text().trim();
+                if (text.isEmpty()) {
+                    continue;
+                }
+                Matcher matcher = SENSE_POS.matcher(text);
+                if (matcher.matches()) {
+                    posParts.add(matcher.group(1).trim());
+                    definitions.add(matcher.group(2).trim());
+                } else {
+                    definitions.add(text);
+                }
+            }
+        }
+        return new DictionaryData(
+                truncate(String.join("/", posParts), MAX_POS_CHARS),
+                String.join(" | ", definitions),
+                dictionaryPhonetic(entry));
+    }
+
+    private static String dictionaryPhonetic(DictionaryDtos.Entry entry) {
+        String raw = firstNonBlank(entry.phoneticUk(), entry.phoneticUs());
+        if (raw.isEmpty() && entry.phonetics() != null) {
+            raw = entry.phonetics().stream()
+                    .filter(value -> value != null && !value.isBlank())
+                    .map(String::trim)
+                    .findFirst()
+                    .orElse("");
+        }
+        if (raw.isEmpty()) {
+            return "";
+        }
+        String formatted = raw.startsWith("/") ? raw : "/" + raw + "/";
+        return truncate(formatted, MAX_PHONETIC_CHARS);
+    }
+
+    private static boolean hasDictionaryGap(VocabEntry entry) {
+        return isBlank(entry.getPos()) || isBlank(entry.getPhonetic()) || isBlank(entry.getDefinitionZh());
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static String firstNonBlank(String primary, String fallback) {
+        if (!isBlank(primary)) {
+            return primary.trim();
+        }
+        return fallback == null ? "" : fallback.trim();
+    }
+
     private static String trimToEmpty(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    private static String truncate(String value, int maxChars) {
+        if (value == null || value.length() <= maxChars) {
+            return value == null ? "" : value;
+        }
+        return value.substring(0, maxChars);
+    }
+
+    private record DictionaryData(String pos, String definitionZh, String phonetic) {
     }
 
     private VocabularyDtos.VocabCard toCard(UserVocab item, VocabEntry entry) {
