@@ -94,7 +94,7 @@ function move(delta: number) {
 }
 
 function openSuggestion(item: DictionarySuggestion) {
-  router.push({ name: 'dictionary-word', params: { id: item.id } })
+  router.push({ name: 'dictionary-word', params: { word: item.word } })
 }
 
 async function submit() {
@@ -112,7 +112,7 @@ async function submit() {
   error.value = ''
   try {
     const entry = await dictionaryApi.lookup(text)
-    router.push({ name: 'dictionary-word', params: { id: entry.id } })
+    router.push({ name: 'dictionary-word', params: { word: entry.word } })
   } catch (err) {
     // 与联想失败一致：先收起面板，保证“没有找到”的提示可见。
     suggestions.value = []
@@ -147,12 +147,12 @@ onBeforeUnmount(() => {
 <template>
   <div class="page dictionary-home">
     <section class="hero">
-      <p class="eyebrow">TECH ENGLISH · OFFLINE DICTIONARY</p>
+      <p class="eyebrow">TECH ENGLISH · ONLINE + OFFLINE DICTIONARY</p>
       <h1 class="wordmark">
         查一个词<span class="accent">.</span>
       </h1>
       <p class="subtitle">
-        本地有道离线词库，英汉 / 汉英双向查询。输入时即时联想，选中即可查看释义、英音与美音。
+        默认使用有道在线词典，断网或在线未收录时自动回退本地离线词库。输入时即时联想，选中即可查看释义、英音与美音。
       </p>
 
       <div class="search-area">
@@ -231,15 +231,19 @@ onBeforeUnmount(() => {
     <section class="facts" aria-label="词库说明">
       <div>
         <strong>12 万+</strong>
-        <span>英汉 / 汉英词条</span>
+        <span>离线兜底词条</span>
       </div>
       <div>
-        <strong>即时联想</strong>
-        <span>输入即查，无需提交</span>
+        <strong>在线优先</strong>
+        <span>考纲 / 词形 / 短语 / 同义词</span>
+      </div>
+      <div>
+        <strong>断网可用</strong>
+        <span>自动回退本地词库</span>
       </div>
       <div>
         <strong>0 次 AI</strong>
-        <span>纯本地词库查询</span>
+        <span>纯词典查询</span>
       </div>
     </section>
   </div>

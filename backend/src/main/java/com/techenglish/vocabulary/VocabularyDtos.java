@@ -1,5 +1,6 @@
 package com.techenglish.vocabulary;
 
+import com.techenglish.dictionary.DictionaryDtos;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -95,7 +96,13 @@ public final class VocabularyDtos {
             String exampleZh,
             String category,
             String domain,
-            boolean inDeck
+            boolean inDeck,
+            /** 词典来源（youdao-online / youdao-offline）；无词典信息时为空串。 */
+            String provider,
+            List<String> examTypes,
+            List<DictionaryDtos.WordForm> wordForms,
+            List<DictionaryDtos.Phrase> phrases,
+            List<DictionaryDtos.Synonym> synonyms
     ) {
     }
 

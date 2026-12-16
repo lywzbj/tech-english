@@ -93,14 +93,23 @@ app:
       exam-import: ${AI_PROMPT_VERSION_EXAM_IMPORT:v3}
       exam-grade: ${AI_PROMPT_VERSION_EXAM_GRADE:v1}
       concept-exercise-gen: ${AI_PROMPT_VERSION_CONCEPT_EXERCISE_GEN:v3}
-  # 单词查询：有道离线词库与业务主库分离，只读小连接池，不参与 JPA/事务。
-  # 词库由 scripts/build-youdao-db.py 生成；路径相对 backend/ 启动目录。
+  # 单词查询：默认走有道在线词典，断网或在线未收录时回退离线词库。
+  # 离线词库与业务主库分离，只读小连接池，不参与 JPA/事务；由
+  # scripts/build-youdao-db.py 生成，路径相对 backend/ 启动目录。
   dictionary:
     enabled: ${DICTIONARY_ENABLED:true}
     path: ${DICTIONARY_DB_PATH:./data/youdao.db}
     pool-size: ${DICTIONARY_POOL_SIZE:4}
     suggest-default-limit: ${DICTIONARY_SUGGEST_LIMIT:10}
     suggest-max-limit: 20
+    online:
+      enabled: ${DICTIONARY_ONLINE_ENABLED:true}
+      base-url: ${DICTIONARY_ONLINE_BASE_URL:https://dict.youdao.com/jsonapi}
+      connect-timeout-ms: ${DICTIONARY_ONLINE_CONNECT_TIMEOUT_MS:1500}
+      read-timeout-ms: ${DICTIONARY_ONLINE_READ_TIMEOUT_MS:2500}
+      cache-minutes: ${DICTIONARY_ONLINE_CACHE_MINUTES:30}
+      cache-max-size: 2000
+      failure-cooldown-seconds: ${DICTIONARY_ONLINE_FAILURE_COOLDOWN_SECONDS:30}
   vector:
     enabled: ${VECTOR_ENABLED:true}
     dimension: ${EMBEDDING_DIMENSION:384}

@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowRight, Refresh, View } from '@element-plus/icons-vue'
 import { vocabularyApi } from '@/api'
+import DictionaryExtras from '@/components/dictionary/DictionaryExtras.vue'
 import { completeTaskByRef } from '@/composables/useTaskCompletion'
 import { errorMessage } from '@/utils/error'
-import type { VocabCard } from '@/types/api'
+import type { VocabCard, VocabLookup } from '@/types/api'
 
 const router = useRouter()
 const cards = ref<VocabCard[]>([])
@@ -18,6 +19,11 @@ const finished = ref(false)
 const completed = ref(0)
 const initialDue = ref(0)
 const error = ref('')
+/** 翻面后按词头补拉词典扩展字段，只请求当前卡片一次。 */
+const detail = ref<VocabLookup | null>(null)
+const detailLoading = ref(false)
+const detailCache = new Map<string, VocabLookup>()
+let detailSeq = 0
 
 const current = computed(() => cards.value[index.value] ?? null)
 const progress = computed(() => {
@@ -50,8 +56,43 @@ async function load() {
   }
 }
 
+function detailKey(word: string) {
+  return word.trim().toLowerCase()
+}
+
+watch(current, (card) => {
+  detailSeq += 1
+  detailLoading.value = false
+  detail.value = card ? (detailCache.get(detailKey(card.lemma)) ?? null) : null
+})
+
+async function loadDetail(lemma: string) {
+  const key = detailKey(lemma)
+  const cached = detailCache.get(key)
+  if (cached) {
+    detail.value = cached
+    return
+  }
+  const seq = ++detailSeq
+  detailLoading.value = true
+  try {
+    const result = await vocabularyApi.lookup(lemma)
+    detailCache.set(key, result)
+    if (seq === detailSeq && current.value && detailKey(current.value.lemma) === key) {
+      detail.value = result
+    }
+  } catch {
+    // 扩展信息加载失败不影响基础释义展示。
+    if (seq === detailSeq) detail.value = null
+  } finally {
+    if (seq === detailSeq) detailLoading.value = false
+  }
+}
+
 function reveal() {
-  if (current.value) revealed.value = true
+  if (!current.value) return
+  revealed.value = true
+  void loadDetail(current.value.lemma)
 }
 
 async function rate(rating: number) {
@@ -193,6 +234,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
               <span class="answer-label">CONTEXT</span>
               <p class="example-en">{{ current.contextSentence }}</p>
             </div>
+            <p v-if="detailLoading" class="extras-loading">正在加载词典扩展信息…</p>
+            <DictionaryExtras
+              v-else-if="detail"
+              :exam-types="detail.examTypes"
+              :word-forms="detail.wordForms"
+              :phrases="detail.phrases"
+              :synonyms="detail.synonyms"
+              :max-phrases="5"
+              :max-synonyms="3"
+            />
           </div>
         </div>
 
@@ -428,6 +479,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   margin-top: 3px;
   color: var(--muted);
   font-size: 11px;
+}
+
+.extras-loading {
+  margin-top: 14px;
+  color: var(--faint);
+  font-size: 10px;
 }
 
 .rating-panel {

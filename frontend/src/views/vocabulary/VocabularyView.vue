@@ -5,6 +5,7 @@ import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
 import { vocabularyApi } from '@/api'
+import DictionaryExtras from '@/components/dictionary/DictionaryExtras.vue'
 import { errorMessage } from '@/utils/error'
 import type { VocabCard, VocabLookup } from '@/types/api'
 
@@ -263,7 +264,7 @@ onMounted(() => {
             <el-button :loading="lookupLoading" @click="lookup">查询</el-button>
           </template>
         </el-input>
-        <p class="lookup-hint">从系统离线词库中查询。阅读或做题时选中单词，也能直接加入生词本。</p>
+        <p class="lookup-hint">从在线词典查询，断网时自动回退离线词库。阅读或做题时选中单词，也能直接加入生词本。</p>
       </div>
 
       <div v-if="lookupError" class="lookup-error">{{ lookupError }}</div>
@@ -279,6 +280,14 @@ onMounted(() => {
         <p v-if="lookupResult.definitionEn" class="lookup-en">{{ lookupResult.definitionEn }}</p>
         <p v-if="lookupResult.exampleEn" class="lookup-example">{{ lookupResult.exampleEn }}</p>
         <p v-if="lookupResult.exampleZh" class="lookup-example-zh">{{ lookupResult.exampleZh }}</p>
+        <DictionaryExtras
+          :exam-types="lookupResult.examTypes"
+          :word-forms="lookupResult.wordForms"
+          :phrases="lookupResult.phrases"
+          :synonyms="lookupResult.synonyms"
+          :max-phrases="5"
+          :max-synonyms="3"
+        />
       </div>
 
       <template #footer>

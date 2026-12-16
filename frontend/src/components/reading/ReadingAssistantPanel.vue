@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ChatDotRound } from '@element-plus/icons-vue'
+import DictionaryExtras from '@/components/dictionary/DictionaryExtras.vue'
 import type { AiExplainResponse, VocabLookup } from '@/types/api'
 
 // AI 助手内容：抽屉只负责容器，组件本身只渲染查词 / AI 解释结果。
@@ -38,6 +39,15 @@ const emit = defineEmits<{
       <p class="word-zh">{{ wordResult.definitionZh }}</p>
       <p class="word-en">{{ wordResult.definitionEn }}</p>
       <p v-if="wordResult.exampleEn" class="word-example">{{ wordResult.exampleEn }}</p>
+      <DictionaryExtras
+        class="word-extras"
+        :exam-types="wordResult.examTypes"
+        :word-forms="wordResult.wordForms"
+        :phrases="wordResult.phrases"
+        :synonyms="wordResult.synonyms"
+        :max-phrases="3"
+        :max-synonyms="2"
+      />
       <div class="word-actions">
         <span class="pill green">{{ wordResult.domain }}</span>
         <el-button size="small" type="primary" plain :disabled="wordResult.inDeck" @click="emit('add-word')">
@@ -240,6 +250,11 @@ const emit = defineEmits<{
   font-family: var(--font-reading);
   font-size: 14px;
   line-height: 1.5;
+}
+
+.word-extras {
+  margin-top: 12px;
+  padding-top: 10px;
 }
 
 .word-actions {

@@ -190,6 +190,24 @@ class WordTagServiceTest {
     }
 
     @Test
+    void wordHintAllowsOnlineOnlySyntheticId() {
+        long onlineId = -123456L;
+        when(tagRepository.findByNameAndDeleted("高频", 0)).thenReturn(Optional.empty());
+        when(linkRepository.findByWordIdAndDeletedOrderByIdAsc(onlineId, 0)).thenReturn(List.of());
+        when(linkRepository.findAnyByWordIdAndTagId(eq(onlineId), anyLong())).thenReturn(List.of());
+        stubSaveEcho();
+
+        service.setWordTags(onlineId, List.of("高频"), "  serendipity ");
+
+        verify(dictionaryProvider, never()).findById(anyLong());
+        org.mockito.ArgumentCaptor<WordTagLink> captor =
+                org.mockito.ArgumentCaptor.forClass(WordTagLink.class);
+        verify(linkRepository).save(captor.capture());
+        assertThat(captor.getValue().getWordId()).isEqualTo(onlineId);
+        assertThat(captor.getValue().getWordHead()).isEqualTo("serendipity");
+    }
+
+    @Test
     void wordTagsJoinsLiveTagNames() {
         WordTag tag = tag(11L, "高频");
         WordTag orphan = tag(12L, "孤儿");
