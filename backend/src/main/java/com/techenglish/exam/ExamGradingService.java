@@ -20,10 +20,12 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -89,8 +91,14 @@ public class ExamGradingService {
                 .collect(Collectors.toMap(ExamQuestionSnapshot::questionId,
                         snapshot -> snapshotService.toQuestion(snapshot)));
         Map<Long, String> submitted = new HashMap<>();
+        Set<Long> skipped = new HashSet<>();
         for (ExamApiDtos.AnswerItem item : request.answers()) {
-            submitted.put(item.questionId(), item.answer() == null ? "" : item.answer());
+            if (item.skipped()) {
+                skipped.add(item.questionId());
+                submitted.put(item.questionId(), "");
+            } else {
+                submitted.put(item.questionId(), item.answer() == null ? "" : item.answer());
+            }
         }
 
         // Grade in paper order; queue non-blank subjective items for the AI batch.
@@ -101,7 +109,8 @@ public class ExamGradingService {
             if (question == null) {
                 continue;
             }
-            String answer = submitted.getOrDefault(link.getQuestionId(), "").trim();
+            boolean isSkipped = skipped.contains(link.getQuestionId());
+            String answer = isSkipped ? "" : submitted.getOrDefault(link.getQuestionId(), "").trim();
             GradedItem item = new GradedItem(link, question, answer);
             if (QuestionType.isComposite(question.getType())) {
                 gradeComposite(item);
@@ -110,17 +119,18 @@ public class ExamGradingService {
                     item.score = BigDecimal.ZERO;
                     item.correct = false;
                     item.judgedBy = ExamAttemptQuestion.JUDGED_BY_AI;
-                    item.feedback = "未作答，本题按 0 分计。";
+                    item.feedback = isSkipped ? "已标记不会做，本题按 0 分计。" : "未作答，本题按 0 分计。";
                 } else {
                     item.judgedBy = ExamAttemptQuestion.JUDGED_BY_AI;
                     forAi.add(item);
                 }
             } else {
-                boolean correct = gradeObjective(question, answer);
+                boolean correct = !isSkipped && gradeObjective(question, answer);
                 item.correct = correct;
                 item.score = correct ? link.getScore() : BigDecimal.ZERO;
                 item.judgedBy = ExamAttemptQuestion.JUDGED_BY_RULE;
-                item.feedback = correct ? "回答正确。" : "回答错误，见解析。";
+                item.feedback = correct ? "回答正确。"
+                        : isSkipped ? "已标记不会做，本题按错题计。" : "回答错误，见解析。";
             }
             graded.add(item);
         }

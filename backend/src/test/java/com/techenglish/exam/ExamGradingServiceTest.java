@@ -149,6 +149,46 @@ class ExamGradingServiceTest {
     }
 
     @Test
+    void skippedQuestionsScoreZeroAndCountAsWrongEvenIfAnAnswerIsSent() {
+        Question mcq = bankQuestion(1L, "exam-m1", "MCQ", "Question?", "[\"a\",\"b\"]", "a");
+        Question essay = bankQuestion(2L, "exam-e1", "WRITING", "Write.", "[]", "model");
+        Question cloze = compositeQuestion(3L, "exam-c1", "CLOZE", "Passage ...",
+                """
+                [{"stem":"41","options":["when","that"],"answer":"when","explanation":"","score":1}]
+                """);
+        stubPaperWith(mcq, essay, cloze);
+        stubAttempt(10, 60);
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(
+                        new ExamApiDtos.AnswerItem(1L, "a", true),
+                        new ExamApiDtos.AnswerItem(2L, "my essay", true),
+                        new ExamApiDtos.AnswerItem(3L, "[\"when\"]", true))));
+
+        verify(aiGateway, never()).gradeExamAnswers(anyLong(), anyMap());
+        ExamApiDtos.ResultItem mcqResult = response.results().get(0);
+        assertThat(mcqResult.yourAnswer()).isEmpty();
+        assertThat(mcqResult.correct()).isFalse();
+        assertThat(mcqResult.score()).isEqualByComparingTo("0");
+        assertThat(mcqResult.feedback()).contains("不会做");
+
+        ExamApiDtos.ResultItem essayResult = response.results().get(1);
+        assertThat(essayResult.yourAnswer()).isEmpty();
+        assertThat(essayResult.correct()).isFalse();
+        assertThat(essayResult.score()).isEqualByComparingTo("0");
+        assertThat(essayResult.feedback()).contains("不会做");
+
+        ExamApiDtos.ResultItem clozeResult = response.results().get(2);
+        assertThat(clozeResult.correct()).isFalse();
+        assertThat(clozeResult.score()).isEqualByComparingTo("0");
+        assertThat(clozeResult.subResults()).singleElement().satisfies(sub -> {
+            assertThat(sub.correct()).isFalse();
+            assertThat(sub.yourAnswer()).isEmpty();
+        });
+        assertThat(response.score()).isEqualByComparingTo("0");
+    }
+
+    @Test
     void compositeItemGradesEachSubQuestionWithPartialCredit() {
         // 完形:小题1选择型答错、小题2填空(~变体)答对 → 0 + 2 分。
         Question cloze = compositeQuestion(1L, "exam-c1", "CLOZE", "There was a time ___41___ ...",

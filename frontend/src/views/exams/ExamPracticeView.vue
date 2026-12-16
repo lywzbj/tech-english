@@ -38,6 +38,11 @@ const result = ref<ExamSubmitResponse | null>(null)
 const focusIndex = ref(0)
 const mapOpen = ref(false)
 const answers = reactive<Record<number, string>>({})
+/** 练习模式「不会做」标记：交卷时按错题计，并随进度一起保存。 */
+const skipped = reactive<Record<number, boolean>>({})
+function isSkipped(questionId: number): boolean {
+  return Boolean(skipped[questionId])
+}
 /** 题干/材料/选项里的选词收生词：只收词，不查词、不展示释义。 */
 const pageRoot = ref<HTMLElement | null>(null)
 const vocabSource = computed(() => (started.value?.paperName ?? '').slice(0, 120))
@@ -52,14 +57,23 @@ const countdownClass = computed(() => {
   return ''
 })
 const answeredCount = computed(() =>
-  started.value ? started.value.questions.filter((q) => (answers[q.id] ?? '').trim()).length : 0,
+  started.value
+    ? started.value.questions.filter((q) => !isSkipped(q.id) && (answers[q.id] ?? '').trim()).length
+    : 0,
 )
-const allAnswered = computed(
-  () => Boolean(started.value) && answeredCount.value === started.value?.questions.length,
+const skippedCount = computed(() =>
+  started.value ? started.value.questions.filter((q) => isSkipped(q.id)).length : 0,
+)
+const resolvedCount = computed(() => answeredCount.value + skippedCount.value)
+const allResolved = computed(
+  () => Boolean(started.value) && resolvedCount.value === started.value?.questions.length,
+)
+const unresolvedCount = computed(() =>
+  started.value ? started.value.questions.length - resolvedCount.value : 0,
 )
 const progressPercent = computed(() => {
   if (!started.value || started.value.questions.length === 0) return 0
-  return Math.round((answeredCount.value / started.value.questions.length) * 100)
+  return Math.round((resolvedCount.value / started.value.questions.length) * 100)
 })
 
 function stopTicker() {
@@ -120,10 +134,14 @@ function activePracticeAttemptId(): number | null {
 function captureProgress(): ExamProgressRequest | null {
   if (!started.value) return null
   return {
-    answers: started.value.questions.map((question) => ({
-      questionId: question.id,
-      answer: answers[question.id] ?? '',
-    })),
+    answers: started.value.questions.map((question) => {
+      const skip = isSkipped(question.id)
+      return {
+        questionId: question.id,
+        answer: skip ? '' : answers[question.id] ?? '',
+        skipped: skip,
+      }
+    }),
     lastQuestionIndex: focusIndex.value,
   }
 }
@@ -184,6 +202,7 @@ async function begin() {
   saveDirty = false
   leavingHandled = false
   Object.keys(answers).forEach((key) => delete answers[Number(key)])
+  Object.keys(skipped).forEach((key) => delete skipped[Number(key)])
   try {
     const response = await examsApi.start(paperId.value, mode.value)
     if (disposed || leavingHandled) {
@@ -197,7 +216,13 @@ async function begin() {
       answers[question.id] = ''
     })
     for (const saved of response.savedAnswers ?? []) {
-      if (saved.questionId in answers) answers[saved.questionId] = saved.answer ?? ''
+      if (!(saved.questionId in answers)) continue
+      if (isPractice.value && saved.skipped) {
+        skipped[saved.questionId] = true
+        answers[saved.questionId] = ''
+      } else {
+        answers[saved.questionId] = saved.answer ?? ''
+      }
     }
     const maxIndex = Math.max(0, response.questions.length - 1)
     focusIndex.value = Math.min(Math.max(response.lastQuestionIndex ?? 0, 0), maxIndex)
@@ -218,17 +243,25 @@ async function begin() {
 
 async function submit() {
   if (!started.value || submitting.value) return
-  if (!allAnswered.value && !autoSubmitted.value) {
-    ElMessage.warning(`还有 ${started.value.questions.length - answeredCount.value} 题未作答`)
+  if (!allResolved.value && !autoSubmitted.value) {
+    ElMessage.warning(
+      isPractice.value
+        ? `还有 ${unresolvedCount.value} 题未作答，可作答或标记不会做后再交卷`
+        : `还有 ${unresolvedCount.value} 题未作答`,
+    )
     return
   }
   submitting.value = true
   stopTicker()
   try {
-    const body = started.value.questions.map((question) => ({
-      questionId: question.id,
-      answer: (answers[question.id] ?? '').trim(),
-    }))
+    const body = started.value.questions.map((question) => {
+      const skip = isPractice.value && isSkipped(question.id)
+      return {
+        questionId: question.id,
+        answer: skip ? '' : (answers[question.id] ?? '').trim(),
+        skipped: skip,
+      }
+    })
     result.value = await examsApi.submit(started.value.attemptId, body)
     clearSaveTimer()
     saveDirty = false
@@ -265,6 +298,21 @@ async function leaveSitting() {
 const currentQuestion = computed<ExamStartQuestion | null>(
   () => started.value?.questions[focusIndex.value] ?? null,
 )
+const currentSkipped = computed(() => {
+  const question = currentQuestion.value
+  return isPractice.value && question != null && isSkipped(question.id)
+})
+
+function toggleSkip() {
+  if (!isPractice.value || !currentQuestion.value) return
+  const id = currentQuestion.value.id
+  if (isSkipped(id)) {
+    delete skipped[id]
+  } else {
+    skipped[id] = true
+    answers[id] = ''
+  }
+}
 
 function step(delta: number) {
   if (!started.value) return
@@ -295,6 +343,7 @@ watch(
 )
 
 watch(answers, scheduleSave, { deep: true })
+watch(skipped, scheduleSave, { deep: true })
 watch(focusIndex, scheduleSave)
 
 onBeforeRouteLeave(async () => {
@@ -370,11 +419,14 @@ onBeforeUnmount(() => {
 
       <template v-else>
         <div class="focus-bar card">
-          <div class="answered-chip">{{ answeredCount }} / {{ started.questions.length }} 已作答</div>
+          <div class="answered-chip">
+            {{ answeredCount }} / {{ started.questions.length }} 已作答
+            <template v-if="isPractice && skippedCount > 0"> · 不会做 {{ skippedCount }} 题</template>
+          </div>
           <div v-if="isPractice" class="save-state" :class="saveState">{{ saveLabel }}</div>
         </div>
 
-        <div v-if="currentQuestion" class="focus-question card">
+        <div v-if="currentQuestion" class="focus-question card" :class="{ skipped: currentSkipped }">
           <QuestionComposite
             v-if="isCompositeType(currentQuestion.type)"
             :index="focusIndex + 1"
@@ -382,11 +434,13 @@ onBeforeUnmount(() => {
             :material="currentQuestion.material || ''"
             :sub-questions="currentQuestion.subQuestions || []"
             v-model="answers[currentQuestion.id]"
+            :disabled="currentSkipped"
           >
             <template #meta>
               <span class="pill">{{ examTypeLabel(currentQuestion.type) }}</span>
               <span class="pill green">{{ currentQuestion.score }} 分</span>
               <span class="pill amber">{{ currentQuestion.subQuestions?.length || 0 }} 个小题</span>
+              <span v-if="currentSkipped" class="pill amber">不会做</span>
             </template>
           </QuestionComposite>
           <QuestionChoice
@@ -395,10 +449,12 @@ onBeforeUnmount(() => {
             :prompt="currentQuestion.prompt"
             :options="currentQuestion.options"
             v-model="answers[currentQuestion.id]"
+            :disabled="currentSkipped"
           >
             <template #meta>
               <span class="pill">{{ examTypeLabel(currentQuestion.type) }}</span>
               <span class="pill green">{{ currentQuestion.score }} 分</span>
+              <span v-if="currentSkipped" class="pill amber">不会做</span>
             </template>
           </QuestionChoice>
           <QuestionOpen
@@ -408,12 +464,28 @@ onBeforeUnmount(() => {
             v-model="answers[currentQuestion.id]"
             :placeholder="answerPlaceholder(currentQuestion.type)"
             :maxlength="answerMaxlength(currentQuestion.type)"
+            :disabled="currentSkipped"
           >
             <template #meta>
               <span class="pill">{{ examTypeLabel(currentQuestion.type) }}</span>
               <span class="pill green">{{ currentQuestion.score }} 分</span>
+              <span v-if="currentSkipped" class="pill amber">不会做</span>
             </template>
           </QuestionOpen>
+
+          <div v-if="isPractice" class="skip-row">
+            <el-button v-if="currentSkipped" plain type="warning" size="small" @click="toggleSkip">
+              取消标记不会做
+            </el-button>
+            <el-button v-else plain size="small" @click="toggleSkip">标记不会做</el-button>
+            <span class="skip-hint">
+              {{
+                currentSkipped
+                  ? '已标记不会做，交卷时本题按错题计'
+                  : '不会做的题可标记跳过，交卷时按错题计'
+              }}
+            </span>
+          </div>
         </div>
 
         <div class="focus-nav">
@@ -431,9 +503,9 @@ onBeforeUnmount(() => {
 
         <div class="submit-bar">
           <div>
-            <strong>{{ allAnswered ? '可以交卷了' : '还有题目未作答' }}</strong>
+            <strong>{{ allResolved ? '可以交卷了' : `还有 ${unresolvedCount} 题未作答` }}</strong>
             <span v-if="isPractice">
-              不限时作答，中途返回会自动保存进度，下次可继续；写作题由 AI 评分，可能要多等几秒。
+              不会做的题可标记「不会做」跳过，交卷时按错题计；不限时作答，中途返回会自动保存进度，下次可继续；写作题由 AI 评分，可能要多等几秒。
             </span>
             <span v-else>倒计时归零会自动交卷；写作题由 AI 评分，可能要多等几秒。</span>
           </div>
@@ -447,7 +519,7 @@ onBeforeUnmount(() => {
             <button type="button" class="side-tab" title="打开答题卡" @click="mapOpen = true">
               <el-icon><Grid /></el-icon>
               <span>答题卡</span>
-              <em>{{ answeredCount }}/{{ started.questions.length }}</em>
+              <em>{{ resolvedCount }}/{{ started.questions.length }}</em>
             </button>
           </div>
         </Teleport>
@@ -461,8 +533,11 @@ onBeforeUnmount(() => {
         >
           <div class="map-summary">
             <div class="map-summary-head">
-              <span>已作答</span>
-              <strong>{{ answeredCount }}<small> / {{ started.questions.length }}</small></strong>
+              <span>
+                已作答 {{ answeredCount }}
+                <template v-if="isPractice"> · 不会做 {{ skippedCount }}</template>
+              </span>
+              <strong>{{ resolvedCount }}<small> / {{ started.questions.length }}</small></strong>
             </div>
             <div class="progress-track">
               <span :style="{ width: `${progressPercent}%` }" />
@@ -475,8 +550,12 @@ onBeforeUnmount(() => {
               :key="question.id"
               type="button"
               class="map-dot"
-              :class="{ answered: (answers[question.id] ?? '').trim(), active: i === focusIndex }"
-              :title="`第 ${i + 1} 题 · ${examTypeLabel(question.type)}`"
+              :class="{
+                answered: !isSkipped(question.id) && (answers[question.id] ?? '').trim(),
+                skipped: isPractice && isSkipped(question.id),
+                active: i === focusIndex,
+              }"
+              :title="`第 ${i + 1} 题 · ${examTypeLabel(question.type)}${isSkipped(question.id) ? ' · 不会做' : ''}`"
               @click="focusIndex = i"
             >
               {{ i + 1 }}
@@ -486,6 +565,7 @@ onBeforeUnmount(() => {
           <div class="map-legend">
             <span><i />未作答</span>
             <span><i class="answered" />已作答</span>
+            <span v-if="isPractice"><i class="skipped" />不会做</span>
             <span><i class="active" />当前题</span>
           </div>
         </ContentDrawer>
@@ -639,6 +719,25 @@ onBeforeUnmount(() => {
   padding: 22px 24px;
 }
 
+.focus-question.skipped {
+  border-color: var(--amber-line);
+}
+
+.skip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+
+.skip-hint {
+  color: var(--faint);
+  font-size: 11px;
+}
+
 .side-tabs {
   position: fixed;
   top: 50%;
@@ -758,6 +857,12 @@ onBeforeUnmount(() => {
   color: var(--green);
 }
 
+.map-dot.skipped {
+  border-color: var(--amber-line);
+  background: var(--amber-soft);
+  color: var(--amber-text);
+}
+
 .map-dot.active {
   outline: 2px solid var(--green);
   outline-offset: 1px;
@@ -789,6 +894,11 @@ onBeforeUnmount(() => {
 .map-legend i.answered {
   border-color: var(--green-line);
   background: var(--green-soft);
+}
+
+.map-legend i.skipped {
+  border-color: var(--amber-line);
+  background: var(--amber-soft);
 }
 
 .map-legend i.active {

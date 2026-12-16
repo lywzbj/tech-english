@@ -189,8 +189,36 @@ class ExamPaperServiceTest {
         assertThat(response.savedAnswers()).singleElement().satisfies(answer -> {
             assertThat(answer.questionId()).isEqualTo(1L);
             assertThat(answer.answer()).isEqualTo("saved answer");
+            assertThat(answer.skipped()).isFalse();
         });
         assertThat(response.lastQuestionIndex()).isEqualTo(1);
+        verify(attemptRepository, never()).save(any(ExamAttempt.class));
+    }
+
+    @Test
+    void practiceStartResumesSkippedQuestionMarks() {
+        ExamPaper paper = paper();
+        paper.setTotalScore(new BigDecimal("10"));
+        when(paperRepository.findByIdAndUserIdAndDeleted(PAPER_ID, USER_ID, 0))
+                .thenReturn(Optional.of(paper));
+        ExamAttempt existing = attempt(200L, ExamAttempt.MODE_PRACTICE, ExamAttempt.STATUS_IN_PROGRESS);
+        existing.setQuestionSnapshotJson("snapshots");
+        existing.setProgressJson(
+                "{\"answers\":[{\"questionId\":1,\"answer\":\"\",\"skipped\":true},"
+                        + "{\"questionId\":2,\"answer\":\"kept\",\"skipped\":false}],\"lastQuestionIndex\":1}");
+        when(attemptRepository
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(PAPER_ID, USER_ID, 0))
+                .thenReturn(List.of(existing));
+        when(snapshotService.read(existing)).thenReturn(List.of(snapshot(1L), snapshot(2L)));
+
+        ExamApiDtos.StartResponse response = service.start(USER_ID, PAPER_ID, "practice");
+
+        assertThat(response.resumed()).isTrue();
+        assertThat(response.savedAnswers()).hasSize(2);
+        assertThat(response.savedAnswers().get(0).skipped()).isTrue();
+        assertThat(response.savedAnswers().get(0).answer()).isEmpty();
+        assertThat(response.savedAnswers().get(1).skipped()).isFalse();
+        assertThat(response.savedAnswers().get(1).answer()).isEqualTo("kept");
         verify(attemptRepository, never()).save(any(ExamAttempt.class));
     }
 
@@ -237,7 +265,7 @@ class ExamPaperServiceTest {
         service.saveProgress(USER_ID, 200L, new ExamApiDtos.SaveProgressRequest(List.of(
                 new ExamApiDtos.AnswerItem(1L, "first"),
                 new ExamApiDtos.AnswerItem(99L, "unknown"),
-                new ExamApiDtos.AnswerItem(2L, null)), 9));
+                new ExamApiDtos.AnswerItem(2L, "ignored", true)), 9));
 
         verify(attemptRepository).save(attempt);
         JsonNode progress = new ObjectMapper().readTree(attempt.getProgressJson());
@@ -246,6 +274,7 @@ class ExamPaperServiceTest {
         assertThat(progress.get("answers").get(0).get("questionId").asLong()).isEqualTo(1L);
         assertThat(progress.get("answers").get(0).get("answer").asText()).isEqualTo("first");
         assertThat(progress.get("answers").get(1).get("answer").asText()).isEmpty();
+        assertThat(progress.get("answers").get(1).get("skipped").asBoolean()).isTrue();
     }
 
     @Test

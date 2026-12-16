@@ -999,6 +999,8 @@ export type ExamMode = 'PRACTICE' | 'EXAM'
 export interface ExamAnswerItem {
   questionId: number
   answer: string
+  /** 练习模式标记「不会做」：交卷时不阻塞且按错题计 */
+  skipped?: boolean
 }
 
 export interface ExamAttemptSummary {

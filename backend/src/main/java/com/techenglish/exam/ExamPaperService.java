@@ -245,8 +245,7 @@ public class ExamPaperService {
         List<ExamApiDtos.AnswerItem> cleaned = raw.stream()
                 .filter(item -> item != null && item.questionId() != null)
                 .filter(item -> validIds.isEmpty() || validIds.contains(item.questionId()))
-                .map(item -> new ExamApiDtos.AnswerItem(item.questionId(),
-                        item.answer() == null ? "" : item.answer()))
+                .map(ExamPaperService::normalizeAnswer)
                 .toList();
         int maxIndex = Math.max(0, snapshots.size() - 1);
         int lastIndex = request.lastQuestionIndex() == null ? 0
@@ -347,8 +346,7 @@ public class ExamPaperService {
             List<ExamApiDtos.AnswerItem> answers = stored.answers() == null ? List.of()
                     : stored.answers().stream()
                             .filter(item -> item != null && item.questionId() != null)
-                            .map(item -> new ExamApiDtos.AnswerItem(item.questionId(),
-                                    item.answer() == null ? "" : item.answer()))
+                            .map(ExamPaperService::normalizeAnswer)
                             .toList();
             return new StoredProgress(answers, Math.max(0, stored.lastQuestionIndex()));
         } catch (Exception ex) {
@@ -391,6 +389,15 @@ public class ExamPaperService {
     private static String modeOf(ExamAttempt attempt) {
         return ExamAttempt.MODE_PRACTICE.equals(attempt.getMode())
                 ? ExamAttempt.MODE_PRACTICE : ExamAttempt.MODE_EXAM;
+    }
+
+    /** Skipped rows carry no answer payload; keep the marker but clear any text. */
+    private static ExamApiDtos.AnswerItem normalizeAnswer(ExamApiDtos.AnswerItem item) {
+        boolean skipped = item.skipped();
+        return new ExamApiDtos.AnswerItem(
+                item.questionId(),
+                skipped ? "" : (item.answer() == null ? "" : item.answer()),
+                skipped);
     }
 
     private record StoredProgress(List<ExamApiDtos.AnswerItem> answers, int lastQuestionIndex) {

@@ -262,11 +262,19 @@ public final class ExamApiDtos {
     ) {
     }
 
-    /** {@code answer} may be blank — a skipped question is still an answer row. */
+    /**
+     * One answer row. {@code answer} may be blank — an unanswered question is
+     * still an answer row. {@code skipped=true} marks a practice question as
+     * 「不会做」: the answer is cleared and the question is graded wrong.
+     */
     public record AnswerItem(
             @NotNull Long questionId,
-            String answer
+            String answer,
+            boolean skipped
     ) {
+        public AnswerItem(Long questionId, String answer) {
+            this(questionId, answer, false);
+        }
     }
 
     /** Grading result: totals plus per-question reveal. Doubles as the body of
