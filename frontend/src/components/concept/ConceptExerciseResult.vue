@@ -46,7 +46,7 @@ function submittedLabel(value: string): string {
       {{ result.warning }}
     </div>
 
-    <div class="result-list">
+    <div class="result-list answer-reader">
       <div v-for="(item, i) in result.results" :key="item.index" class="result-item card">
         <QuestionComposite
           v-if="isCompositeType(item.type) && item.subResults?.length"
@@ -184,74 +184,6 @@ function submittedLabel(value: string): string {
   padding: 22px 26px;
 }
 
-/* 结算/历史回顾与做题页保持一致的可读字号。 */
-.result-item :deep(.question-shell .q-number) {
-  width: 32px;
-  height: 32px;
-  font-size: 11px;
-}
-
-.result-item :deep(.question-shell .q-prompt) {
-  font-size: 17px;
-  line-height: 1.75;
-}
-
-.result-item :deep(.option-list .option) {
-  --el-radio-font-size: 16px;
-  min-height: 44px;
-  padding: 10px 14px;
-  font-size: 16px;
-  line-height: 1.55;
-}
-
-.result-item :deep(.sub-row .option) {
-  --el-radio-font-size: 15.5px;
-  min-height: 42px;
-  padding: 9px 13px;
-  font-size: 15.5px;
-}
-
-.result-item :deep(.material-block) {
-  max-height: 460px;
-  padding: 16px 20px;
-  font-size: 16px;
-  line-height: 1.9;
-}
-
-.result-item :deep(.sub-number) {
-  font-size: 16px;
-  line-height: 1.7;
-}
-
-.result-item :deep(.sub-note) {
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.result-item :deep(.sub-note.explain) {
-  font-size: 12.5px;
-  line-height: 1.7;
-}
-
-.result-item :deep(.answer-input .el-textarea__inner) {
-  font-size: 16px;
-  line-height: 1.7;
-}
-
-.result-item :deep(.question-shell .feedback-line) {
-  font-size: 13px;
-}
-
-.result-item :deep(.question-shell .answer-feedback > p) {
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.result-item :deep(.question-shell .option-notes li) {
-  font-size: 12.5px;
-  line-height: 1.65;
-}
-
 .score-chip {
   padding: 1px 8px;
   border-radius: 8px;
@@ -279,8 +211,8 @@ function submittedLabel(value: string): string {
   background: var(--surface-2);
   color: var(--ink);
   font-family: var(--font-reading);
-  font-size: 15.5px;
-  line-height: 1.8;
+  font-size: var(--answer-written-size);
+  line-height: var(--answer-written-line-height);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -292,8 +224,8 @@ function submittedLabel(value: string): string {
 .ai-note {
   margin-top: 8px;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: var(--answer-ai-note-size);
+  line-height: var(--answer-feedback-line-height);
 }
 
 .composite-summary {
@@ -301,8 +233,8 @@ function submittedLabel(value: string): string {
   padding-top: 10px;
   border-top: 1px dashed var(--line);
   color: var(--muted);
-  font-size: 13.5px;
-  line-height: 1.7;
+  font-size: var(--answer-summary-size);
+  line-height: var(--answer-feedback-line-height);
 }
 
 @media (max-width: 720px) {

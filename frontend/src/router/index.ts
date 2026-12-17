@@ -235,6 +235,12 @@ const router = createRouter({
           component: () => import('@/views/settings/SettingsView.vue'),
           meta: { title: '设置' },
         },
+        {
+          path: 'settings/display',
+          name: 'settings-display',
+          component: () => import('@/views/settings/DisplaySettingsView.vue'),
+          meta: { title: '显示设置' },
+        },
       ],
     },
     {

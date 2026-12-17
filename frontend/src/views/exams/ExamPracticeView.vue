@@ -426,7 +426,11 @@ onBeforeUnmount(() => {
           <div v-if="isPractice" class="save-state" :class="saveState">{{ saveLabel }}</div>
         </div>
 
-        <div v-if="currentQuestion" class="focus-question card" :class="{ skipped: currentSkipped }">
+        <div
+          v-if="currentQuestion"
+          class="focus-question card answer-reader"
+          :class="{ skipped: currentSkipped }"
+        >
           <QuestionComposite
             v-if="isCompositeType(currentQuestion.type)"
             :index="focusIndex + 1"

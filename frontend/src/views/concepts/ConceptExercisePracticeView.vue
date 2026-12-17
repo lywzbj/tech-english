@@ -205,7 +205,7 @@ onMounted(load)
           <div class="answered-chip">{{ answeredCount }} / {{ paper.totalQuestions }} 已作答</div>
         </div>
 
-        <div v-if="currentQuestion" class="focus-question card">
+        <div v-if="currentQuestion" class="focus-question card answer-reader">
           <QuestionComposite
             v-if="isCompositeType(currentQuestion.type)"
             :index="focusIndex + 1"
@@ -447,78 +447,6 @@ onMounted(load)
   padding: 24px 28px;
 }
 
-/* 做题区阅读舒适度：题干、选项、阅读材料统一放大，避免长时间盯小字。 */
-.focus-question :deep(.question-shell .q-number) {
-  width: 32px;
-  height: 32px;
-  font-size: 11px;
-}
-
-.focus-question :deep(.question-shell .q-prompt) {
-  font-size: 17px;
-  line-height: 1.75;
-}
-
-.focus-question :deep(.option-list) {
-  gap: 9px;
-  margin-top: 16px;
-}
-
-.focus-question :deep(.option-list .option) {
-  --el-radio-font-size: 16px;
-  min-height: 44px;
-  padding: 10px 14px;
-  font-size: 16px;
-  line-height: 1.55;
-}
-
-.focus-question :deep(.sub-list) {
-  gap: 16px;
-}
-
-.focus-question :deep(.sub-row) {
-  padding: 14px 16px;
-}
-
-.focus-question :deep(.sub-number) {
-  font-size: 16px;
-  line-height: 1.7;
-}
-
-.focus-question :deep(.sub-row .option-list) {
-  margin-top: 11px;
-}
-
-.focus-question :deep(.sub-row .option) {
-  --el-radio-font-size: 15.5px;
-  min-height: 42px;
-  padding: 9px 13px;
-  font-size: 15.5px;
-  line-height: 1.55;
-}
-
-.focus-question :deep(.material-block) {
-  max-height: 460px;
-  padding: 16px 20px;
-  font-size: 16px;
-  line-height: 1.9;
-}
-
-.focus-question :deep(.sub-note) {
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.focus-question :deep(.sub-note.explain) {
-  font-size: 12.5px;
-  line-height: 1.7;
-}
-
-.focus-question :deep(.answer-input .el-textarea__inner) {
-  font-size: 16px;
-  line-height: 1.7;
-}
-
 .side-tabs {
   position: fixed;
   top: 50%;
@@ -726,9 +654,7 @@ onMounted(load)
   }
 
   .focus-question :deep(.material-block) {
-    max-height: 380px;
     padding: 14px 15px;
-    font-size: 15.5px;
   }
 
   .submit-bar {

@@ -63,7 +63,8 @@ const notes = computed(() =>
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: var(--answer-feedback-size);
+  line-height: var(--answer-feedback-line-height);
 }
 
 .feedback-line strong {
@@ -85,8 +86,8 @@ const notes = computed(() =>
 .answer-feedback > p {
   margin-top: 6px;
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1.65;
+  font-size: var(--answer-feedback-size);
+  line-height: var(--answer-feedback-line-height);
 }
 
 .option-notes {
@@ -103,8 +104,8 @@ const notes = computed(() =>
   grid-template-columns: minmax(90px, 160px) 1fr;
   gap: 8px;
   color: var(--muted);
-  font-size: 10.5px;
-  line-height: 1.6;
+  font-size: var(--answer-option-note-size);
+  line-height: var(--answer-feedback-line-height);
 }
 
 .option-notes strong {

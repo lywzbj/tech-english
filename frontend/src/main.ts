@@ -10,9 +10,11 @@ import './styles/main.css'
 import App from './App.vue'
 import router from './router'
 import { initTheme } from './composables/useTheme'
+import { initAnswerFontSize } from './composables/useAnswerFontSize'
 
 // Paint the saved theme before mounting so a night-mode reload never flashes white.
 initTheme()
+initAnswerFontSize()
 
 const app = createApp(App)
 
