@@ -18,7 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
  * nodes. The guard is intentional: after the learner edits or deletes anything,
  * later boots must never add or resurrect seed nodes. A leaf that references a
  * Markdown lecture in the seed JSON gets its summary and {@code content_md};
- * other leaves stay empty so lectures are authored per node later.
+ * other leaves stay empty so lectures are authored per node later. A
+ * lecture-bearing seed node that also lists children is still created as a
+ * KNOWLEDGE node: the parent keeps the full lecture and children hold the
+ * split chapters.
  */
 @Component
 @Order(11)

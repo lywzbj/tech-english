@@ -15,14 +15,17 @@ import java.util.Set;
 /**
  * Built-in grammar-concept skeleton for the five exam stages the learner asked
  * for: 初中, 高中, CET-4, CET-6 and IELTS 7. The JSON fixes the taxonomy
- * (stage → category → knowledge point). A knowledge leaf may also carry a
+ * (stage → category → knowledge point). A knowledge node may also carry a
  * one-line summary and reference a Markdown lecture under {@code seed/}; the
  * seeder copies both into the node, so a fresh database already has the
  * junior word-formation lectures. Leaves without a lecture stay empty for
  * later authoring.
  *
- * <p>A node with children becomes a DIRECTORY; a leaf becomes a KNOWLEDGE node.
- * Sibling names are unique case-insensitively, matching the tree contract in
+ * <p>A node with children and neither a lecture nor a summary becomes a
+ * DIRECTORY; a node with a lecture or summary stays a KNOWLEDGE node even when
+ * it also carries child knowledge points. This lets a knowledge topic keep its
+ * overview or split chapters while children stay attached to it. Sibling names
+ * are unique case-insensitively, matching the tree contract in
  * {@code ConceptService}.
  */
 public final class ConceptTreeSeedData {
@@ -39,8 +42,12 @@ public final class ConceptTreeSeedData {
             children = children == null ? List.of() : List.copyOf(children);
         }
 
+        /**
+         * Nodes without a lecture or summary are organizational directories.
+         * Knowledge nodes may keep a summary/lecture and still contain children.
+         */
         public boolean directory() {
-            return !children.isEmpty();
+            return !children.isEmpty() && !hasText(lecture) && !hasText(summary);
         }
     }
 
@@ -110,10 +117,6 @@ public final class ConceptTreeSeedData {
             }
             if (!names.add(name.toLowerCase(Locale.ROOT))) {
                 throw new IllegalStateException("Concept tree seed repeats a sibling name: " + name);
-            }
-            if (node.directory() && hasText(node.lecture())) {
-                throw new IllegalStateException(
-                        "Concept tree seed directory cannot have a lecture: " + name);
             }
             if (hasText(node.summary())
                     && node.summary().strip().length() > MAX_SUMMARY_LENGTH) {

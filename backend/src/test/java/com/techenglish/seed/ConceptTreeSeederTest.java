@@ -49,12 +49,12 @@ class ConceptTreeSeederTest {
 
         assertThat(stages).extracting(ConceptTreeSeedData.NodeSeed::name)
                 .containsExactly("初中语法", "高中语法", "英语四级", "英语六级", "雅思 7 分");
-        assertThat(countNodes(stages)).isEqualTo(126);
+        assertThat(countNodes(stages)).isEqualTo(210);
         assertThat(stages).allSatisfy(stage -> assertThat(stage.directory()).isTrue());
     }
 
     @Test
-    void wordFormationLeavesCarrySummaryAndLectures() {
+    void juniorLecturesCarrySummaryFullLectureAndChapterChildren() {
         List<ConceptTreeSeedData.NodeSeed> stages = ConceptTreeSeedData.stages(objectMapper);
         ConceptTreeSeedData.NodeSeed junior = stages.stream()
                 .filter(stage -> "初中语法".equals(stage.name()))
@@ -65,15 +65,76 @@ class ConceptTreeSeederTest {
                 .findFirst()
                 .orElseThrow();
 
-        assertThat(wordFormation.children()).hasSize(12).allSatisfy(leaf -> {
-            assertThat(leaf.directory()).isFalse();
-            assertThat(leaf.summary()).isNotBlank();
-            assertThat(leaf.lecture()).isNotBlank();
-            String lecture = ConceptTreeSeedData.readLecture(leaf.lecture());
+        assertThat(wordFormation.children()).hasSize(13);
+        List<ConceptTreeSeedData.NodeSeed> lectureTopics = wordFormation.children().stream()
+                .filter(node -> node.lecture() != null)
+                .toList();
+        assertThat(lectureTopics).hasSize(12).allSatisfy(knowledge -> {
+            assertThat(knowledge.directory()).isFalse();
+            assertThat(knowledge.summary()).isNotBlank();
+            assertThat(knowledge.lecture()).isNotBlank();
+            String lecture = ConceptTreeSeedData.readLecture(knowledge.lecture());
             assertThat(lecture).contains("## 学习目标");
             assertThat(lecture.lines().filter(line -> line.startsWith("## ")).count())
                     .isGreaterThanOrEqualTo(6);
+            assertThat(knowledge.children()).isNotEmpty().allSatisfy(chapter -> {
+                assertThat(chapter.directory()).isFalse();
+                assertThat(chapter.summary()).isNotBlank();
+            });
+            assertThat(knowledge.children().stream().filter(chapter -> chapter.lecture() != null).toList())
+                    .isNotEmpty().allSatisfy(chapter -> {
+                        String chapterLecture = ConceptTreeSeedData.readLecture(chapter.lecture());
+                        assertThat(chapterLecture).isNotBlank().doesNotContain("## 学习目标");
+                    });
         });
+        ConceptTreeSeedData.NodeSeed interrogatives =
+                child(wordFormation, "代词：疑问代词与疑问副词");
+        assertThat(interrogatives.summary()).isNotBlank();
+        assertThat(interrogatives.lecture()).isNull();
+    }
+
+    @Test
+    void juniorSupplementaryPointsAreNestedUnderExpectedParents() {
+        List<ConceptTreeSeedData.NodeSeed> stages = ConceptTreeSeedData.stages(objectMapper);
+        ConceptTreeSeedData.NodeSeed junior = stages.stream()
+                .filter(stage -> "初中语法".equals(stage.name()))
+                .findFirst()
+                .orElseThrow();
+        ConceptTreeSeedData.NodeSeed wordFormation = child(junior, "词法基础");
+
+        assertThat(child(wordFormation, "代词：疑问代词与疑问副词").directory()).isFalse();
+        assertThat(child(wordFormation, "动词分类：系动词、助动词与实义动词").children())
+                .extracting(ConceptTreeSeedData.NodeSeed::name)
+                .contains("动词的基本形式与不规则动词", "短语动词",
+                        "及物/不及物、双宾语与宾补", "感官动词与使役动词");
+
+        assertThat(child(junior, "时态与语态").children())
+                .extracting(ConceptTreeSeedData.NodeSeed::name)
+                .contains("时态综合与时间状语", "被动语态：常见时态与情态动词");
+
+        ConceptTreeSeedData.NodeSeed sentences = child(junior, "句子与从句");
+        ConceptTreeSeedData.NodeSeed objectClause = child(sentences, "宾语从句");
+        assertThat(objectClause.directory()).isFalse();
+        assertThat(objectClause.children())
+                .extracting(ConceptTreeSeedData.NodeSeed::name)
+                .containsExactly("连接词、语序、时态");
+        assertThat(child(sentences, "定语从句入门").children())
+                .extracting(ConceptTreeSeedData.NodeSeed::name)
+                .containsExactly("关系代词");
+        assertThat(child(sentences, "状语从句：时间、条件与原因").children())
+                .extracting(ConceptTreeSeedData.NodeSeed::name)
+                .containsExactly("结果、目的、让步、比较/方式状语从句");
+        assertThat(sentences.children())
+                .extracting(ConceptTreeSeedData.NodeSeed::name)
+                .contains("特殊疑问句与选择疑问句", "反意疑问句", "直接引语与间接引语",
+                        "it 的用法", "主谓一致：语法一致、意义一致、就近一致");
+
+        assertThat(child(junior, "非谓语与特殊结构").children())
+                .extracting(ConceptTreeSeedData.NodeSeed::name)
+                .contains("现在分词/过去分词初步", "不定式与动名词作宾语辨析",
+                        "used to / be used to",
+                        "too...to / enough to / so...that / such...that",
+                        "prefer / would rather");
     }
 
     @Test
@@ -117,8 +178,34 @@ class ConceptTreeSeederTest {
         assertThat(leaf.getSummary()).isNull();
 
         ConceptNode nouns = byName(saved, "名词：可数性、复数与所有格");
+        assertThat(nouns.getNodeType()).isEqualTo(ConceptNodeType.KNOWLEDGE);
         assertThat(nouns.getSummary()).isNotBlank();
         assertThat(nouns.getContentMd()).startsWith("名词是英语里");
+
+        ConceptNode wordFormation = byName(saved, "词法基础");
+        ConceptNode firstChapter = byName(saved, "先给名词分个类");
+        assertThat(firstChapter.getNodeType()).isEqualTo(ConceptNodeType.KNOWLEDGE);
+        assertThat(firstChapter.getParentId()).isEqualTo(nouns.getId());
+        assertThat(firstChapter.getPath())
+                .isEqualTo("/1/" + stage.getId() + "/" + wordFormation.getId() + "/" + nouns.getId() + "/");
+        assertThat(firstChapter.getDepth()).isEqualTo(4);
+        assertThat(firstChapter.getSortOrder()).isEqualTo(10);
+        assertThat(firstChapter.getSummary()).isNotBlank();
+        assertThat(firstChapter.getContentMd()).startsWith("名词表示人");
+
+        ConceptNode sentenceCategory = byName(saved, "句子与从句");
+        ConceptNode objectClause = byName(saved, "宾语从句");
+        assertThat(objectClause.getNodeType()).isEqualTo(ConceptNodeType.KNOWLEDGE);
+        assertThat(objectClause.getSummary()).isNotBlank();
+        ConceptNode objectClausePoint = byName(saved, "连接词、语序、时态");
+        assertThat(objectClausePoint.getNodeType()).isEqualTo(ConceptNodeType.KNOWLEDGE);
+        assertThat(objectClausePoint.getParentId()).isEqualTo(objectClause.getId());
+        assertThat(objectClausePoint.getPath())
+                .isEqualTo("/1/" + stage.getId() + "/" + sentenceCategory.getId() + "/"
+                        + objectClause.getId() + "/");
+        assertThat(objectClausePoint.getDepth()).isEqualTo(4);
+        assertThat(objectClausePoint.getSortOrder()).isEqualTo(10);
+        assertThat(objectClausePoint.getContentMd()).isNull();
     }
 
     @Test
@@ -130,6 +217,13 @@ class ConceptTreeSeederTest {
         seeder.run(new DefaultApplicationArguments(new String[0]));
 
         verify(nodeRepository, never()).save(any(ConceptNode.class));
+    }
+
+    private ConceptTreeSeedData.NodeSeed child(ConceptTreeSeedData.NodeSeed parent, String name) {
+        return parent.children().stream()
+                .filter(node -> name.equals(node.name()))
+                .findFirst()
+                .orElseThrow();
     }
 
     private ConceptNode byName(List<ConceptNode> nodes, String name) {
