@@ -195,6 +195,7 @@ public class VocabularyService {
                     firstNonBlank(entry.getPhonetic(), dict == null ? "" : dict.phonetic()),
                     trimToEmpty(entry.getDefinitionEn()),
                     firstNonBlank(entry.getDefinitionZh(), dict == null ? "" : dict.definitionZh()),
+                    sensesOf(dictionaryEntry),
                     entry.getExampleEn(),
                     entry.getExampleZh(),
                     entry.getCategory(),
@@ -218,6 +219,7 @@ public class VocabularyService {
                 dict.phonetic(),
                 "",
                 dict.definitionZh(),
+                sensesOf(dictionaryEntry),
                 null,
                 null,
                 "GENERAL",
@@ -338,6 +340,13 @@ public class VocabularyService {
         }
         String formatted = raw.startsWith("/") ? raw : "/" + raw + "/";
         return truncate(formatted, MAX_PHONETIC_CHARS);
+    }
+
+    private static List<DictionaryDtos.Sense> sensesOf(DictionaryDtos.Entry entry) {
+        if (entry == null || entry.senses() == null) {
+            return List.of();
+        }
+        return entry.senses();
     }
 
     private static boolean hasDictionaryGap(VocabEntry entry) {

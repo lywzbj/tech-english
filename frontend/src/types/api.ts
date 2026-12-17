@@ -578,6 +578,8 @@ export interface VocabLookup {
   inDeck: boolean
   /** 词典来源；无词典信息时为空串 */
   provider?: string
+  /** 与单词详情页一致的词典完整义项；无词典信息时为空数组 */
+  senses?: DictionarySense[]
   /** 在线词典的扩展字段：考试范围 / 词形变化 / 常用短语 / 同义词 */
   examTypes?: string[]
   wordForms?: DictionaryWordForm[]

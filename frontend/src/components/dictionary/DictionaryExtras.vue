@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive, watch } from 'vue'
+import { ArrowRight } from '@element-plus/icons-vue'
 import type { DictionaryPhrase, DictionarySynonym, DictionaryWordForm } from '@/types/api'
+
+type ExtrasSection = 'examTypes' | 'forms' | 'phrases' | 'synonyms'
 
 /**
  * 词典扩展信息：考试范围、词形变化、常用短语、同义词。
  * 在线词条有这些字段，离线条目为空数组；所有位置统一用本组件，无内容时隐藏。
+ * 复习卡片通过 collapsible 让各区块默认收起，点击标题展开查看。
  */
 const props = withDefaults(
   defineProps<{
@@ -16,6 +20,8 @@ const props = withDefaults(
     maxPhrases?: number
     /** 同义词组最多展示组数；0 表示全部 */
     maxSynonyms?: number
+    /** 是否把各扩展区块折叠为可展开标题 */
+    collapsible?: boolean
   }>(),
   {
     examTypes: () => [],
@@ -24,6 +30,28 @@ const props = withDefaults(
     synonyms: () => [],
     maxPhrases: 0,
     maxSynonyms: 0,
+    collapsible: false,
+  },
+)
+
+const openSections = reactive<Record<ExtrasSection, boolean>>({
+  examTypes: false,
+  forms: false,
+  phrases: false,
+  synonyms: false,
+})
+
+function toggleSection(section: ExtrasSection) {
+  openSections[section] = !openSections[section]
+}
+
+watch(
+  () => [props.examTypes, props.wordForms, props.phrases, props.synonyms],
+  () => {
+    openSections.examTypes = false
+    openSections.forms = false
+    openSections.phrases = false
+    openSections.synonyms = false
   },
 )
 
@@ -50,15 +78,43 @@ const hasContent = computed(
 </script>
 
 <template>
-  <div v-if="hasContent" class="dict-extras">
-    <div v-if="exams.length" class="extras-exams">
-      <span class="extras-label">考试范围</span>
-      <span v-for="exam in exams" :key="exam" class="extras-pill">{{ exam }}</span>
-    </div>
+  <div v-if="hasContent" class="dict-extras" :class="{ 'is-collapsible': collapsible }">
+    <section v-if="exams.length" class="extras-block">
+      <button
+        v-if="collapsible"
+        type="button"
+        class="extras-toggle"
+        :aria-expanded="openSections.examTypes"
+        @click="toggleSection('examTypes')"
+      >
+        <span class="extras-title">考试范围</span>
+        <span class="extras-toggle-meta">
+          {{ exams.length }} 项
+          <el-icon><ArrowRight /></el-icon>
+        </span>
+      </button>
+      <div v-if="!collapsible || openSections.examTypes" class="extras-exams">
+        <span v-if="!collapsible" class="extras-label">考试范围</span>
+        <span v-for="exam in exams" :key="exam" class="extras-pill">{{ exam }}</span>
+      </div>
+    </section>
 
     <section v-if="forms.length" class="extras-block">
-      <h4 class="extras-title">词形变化</h4>
-      <dl class="extras-forms">
+      <button
+        v-if="collapsible"
+        type="button"
+        class="extras-toggle"
+        :aria-expanded="openSections.forms"
+        @click="toggleSection('forms')"
+      >
+        <span class="extras-title">词形变化</span>
+        <span class="extras-toggle-meta">
+          {{ forms.length }} 项
+          <el-icon><ArrowRight /></el-icon>
+        </span>
+      </button>
+      <h4 v-else class="extras-title">词形变化</h4>
+      <dl v-if="!collapsible || openSections.forms" class="extras-forms">
         <div v-for="(form, index) in forms" :key="`${form.name}-${index}`">
           <dt>{{ form.name }}</dt>
           <dd>{{ form.value }}</dd>
@@ -67,38 +123,68 @@ const hasContent = computed(
     </section>
 
     <section v-if="shownPhrases.length" class="extras-block">
-      <h4 class="extras-title">
+      <button
+        v-if="collapsible"
+        type="button"
+        class="extras-toggle"
+        :aria-expanded="openSections.phrases"
+        @click="toggleSection('phrases')"
+      >
+        <span class="extras-title">常用短语</span>
+        <span class="extras-toggle-meta">
+          {{ allPhrases.length }} 条
+          <el-icon><ArrowRight /></el-icon>
+        </span>
+      </button>
+      <h4 v-else class="extras-title">
         常用短语<span v-if="hiddenPhraseCount"> · 共 {{ allPhrases.length }} 条</span>
       </h4>
-      <ul class="extras-phrases">
-        <li v-for="(item, index) in shownPhrases" :key="`${item.phrase}-${index}`">
-          <strong>{{ item.phrase }}</strong>
-          <p>{{ item.translations.join('；') }}</p>
-        </li>
-      </ul>
-      <p v-if="hiddenPhraseCount" class="extras-more">
-        还有 {{ hiddenPhraseCount }} 条短语，可在词典详情页查看全部。
-      </p>
+      <template v-if="!collapsible || openSections.phrases">
+        <ul class="extras-phrases">
+          <li v-for="(item, index) in shownPhrases" :key="`${item.phrase}-${index}`">
+            <strong>{{ item.phrase }}</strong>
+            <p>{{ item.translations.join('；') }}</p>
+          </li>
+        </ul>
+        <p v-if="hiddenPhraseCount" class="extras-more">
+          还有 {{ hiddenPhraseCount }} 条短语，可在词典详情页查看全部。
+        </p>
+      </template>
     </section>
 
     <section v-if="shownSynonyms.length" class="extras-block">
-      <h4 class="extras-title">
+      <button
+        v-if="collapsible"
+        type="button"
+        class="extras-toggle"
+        :aria-expanded="openSections.synonyms"
+        @click="toggleSection('synonyms')"
+      >
+        <span class="extras-title">同义词</span>
+        <span class="extras-toggle-meta">
+          {{ allSynonyms.length }} 组
+          <el-icon><ArrowRight /></el-icon>
+        </span>
+      </button>
+      <h4 v-else class="extras-title">
         同义词<span v-if="hiddenSynonymCount"> · 共 {{ allSynonyms.length }} 组</span>
       </h4>
-      <div class="extras-synonyms">
-        <div v-for="(group, index) in shownSynonyms" :key="`${group.pos}-${index}`">
-          <div class="extras-synonym-words">
-            <span v-if="group.pos" class="extras-pos">{{ group.pos }}</span>
-            <span v-for="item in group.words" :key="item" class="extras-chip">
-              {{ item }}
-            </span>
+      <template v-if="!collapsible || openSections.synonyms">
+        <div class="extras-synonyms">
+          <div v-for="(group, index) in shownSynonyms" :key="`${group.pos}-${index}`">
+            <div class="extras-synonym-words">
+              <span v-if="group.pos" class="extras-pos">{{ group.pos }}</span>
+              <span v-for="item in group.words" :key="item" class="extras-chip">
+                {{ item }}
+              </span>
+            </div>
+            <p v-if="group.translation" class="extras-translation">{{ group.translation }}</p>
           </div>
-          <p v-if="group.translation" class="extras-translation">{{ group.translation }}</p>
         </div>
-      </div>
-      <p v-if="hiddenSynonymCount" class="extras-more">
-        还有 {{ hiddenSynonymCount }} 组同义词，可在词典详情页查看全部。
-      </p>
+        <p v-if="hiddenSynonymCount" class="extras-more">
+          还有 {{ hiddenSynonymCount }} 组同义词，可在词典详情页查看全部。
+        </p>
+      </template>
     </section>
   </div>
 </template>
@@ -146,6 +232,56 @@ const hasContent = computed(
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.1em;
+}
+
+.extras-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.extras-toggle:hover .extras-title,
+.extras-toggle:hover .extras-toggle-meta {
+  color: var(--green);
+}
+
+.extras-toggle-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.extras-toggle .el-icon {
+  font-size: 10px;
+  transition: transform 150ms ease;
+}
+
+.extras-toggle[aria-expanded='true'] .el-icon {
+  transform: rotate(90deg);
+}
+
+.dict-extras.is-collapsible {
+  gap: 8px;
+}
+
+.is-collapsible .extras-block {
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
 }
 
 .extras-forms {

@@ -92,6 +92,8 @@ public final class VocabularyDtos {
             String phonetic,
             String definitionEn,
             String definitionZh,
+            /** 与单词详情页一致的词典完整义项；无词典信息时为空列表。 */
+            List<DictionaryDtos.Sense> senses,
             String exampleEn,
             String exampleZh,
             String category,

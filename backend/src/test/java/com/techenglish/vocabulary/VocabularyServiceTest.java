@@ -106,6 +106,8 @@ class VocabularyServiceTest {
         assertThat(lookup.phonetic()).isEqualTo("/'æp(ə)l/");
         assertThat(lookup.definitionZh()).isEqualTo("苹果 | 苹果树");
         assertThat(lookup.definitionEn()).isEmpty();
+        assertThat(lookup.senses()).extracting(DictionaryDtos.Sense::text)
+                .containsExactly("n. 苹果", "n. 苹果树");
         assertThat(lookup.domain()).isEqualTo("OFFLINE");
         assertThat(lookup.inDeck()).isFalse();
         assertThat(lookup.provider()).isEqualTo("youdao-offline");
@@ -146,6 +148,9 @@ class VocabularyServiceTest {
 
         assertThat(lookup.vocabId()).isEqualTo(42L);
         assertThat(lookup.definitionEn()).isEqualTo("The ability to recover quickly.");
+        assertThat(lookup.definitionZh()).isEqualTo("恢复力");
+        assertThat(lookup.senses()).extracting(DictionaryDtos.Sense::text)
+                .containsExactly("n. 恢复力，复原力；（橡胶等的）弹性");
         assertThat(lookup.provider()).isEqualTo("youdao-online");
         assertThat(lookup.examTypes()).containsExactly("IELTS", "TOEFL");
         assertThat(lookup.wordForms()).extracting(DictionaryDtos.WordForm::value)

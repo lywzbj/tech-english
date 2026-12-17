@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { dictionaryApi } from '@/api'
+import DictionarySenses from '@/components/dictionary/DictionarySenses.vue'
 import { errorMessage } from '@/utils/error'
 import type { DictionaryEntry, DictionaryTag } from '@/types/api'
 
@@ -27,8 +28,6 @@ const tagOptions = computed(() => {
   const extra = tagDraft.value.filter((name) => !allTags.value.includes(name))
   return [...allTags.value, ...extra]
 })
-
-const POS_PATTERN = /^([a-zA-Z]+\.(?:\s*[&/,]\s*[a-zA-Z]+\.)*)\s+(.+)$/
 
 const directionLabel = computed(() => {
   const direction = entry.value?.direction
@@ -83,17 +82,6 @@ const phoneticCards = computed(() => {
   if (single) return [{ label: '音标', value: single }]
   return []
 })
-
-const senseRows = computed(() =>
-  (entry.value?.senses ?? []).map((sense) => {
-    const match = POS_PATTERN.exec(sense.text.trim())
-    return {
-      index: sense.index,
-      pos: match ? match[1] : '',
-      body: match ? match[2] : sense.text,
-    }
-  }),
-)
 
 const metaRows = computed(() => {
   const value = entry.value
@@ -256,19 +244,7 @@ watch(() => route.params.word, load, { immediate: true })
               <span class="faint small">{{ entry.senses.length }} 个义项</span>
             </div>
 
-            <ol v-if="senseRows.length" class="sense-list">
-              <li
-                v-for="sense in senseRows"
-                :key="sense.index"
-                class="sense-item"
-              >
-                <span class="sense-index">{{ sense.index + 1 }}</span>
-                <div class="sense-body">
-                  <span v-if="sense.pos" class="sense-pos">{{ sense.pos }}</span>
-                  <p>{{ sense.body }}</p>
-                </div>
-              </li>
-            </ol>
+            <DictionarySenses v-if="entry.senses.length" :senses="entry.senses" />
 
             <div v-else class="empty inner-empty">
               <span class="empty-icon">Aa</span>
@@ -726,44 +702,6 @@ watch(() => route.params.word, load, { immediate: true })
   overflow-wrap: anywhere;
 }
 
-.sense-list {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sense-item {
-  display: flex;
-  gap: 14px;
-  padding: 14px 2px;
-  border-bottom: 1px solid var(--line);
-}
-
-.sense-item:last-child {
-  border-bottom: 0;
-  padding-bottom: 4px;
-}
-
-.sense-index {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  margin-top: 2px;
-  border-radius: 8px;
-  background: var(--surface-3);
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: 10px;
-}
-
-.sense-body {
-  min-width: 0;
-}
-
 .sense-pos {
   display: inline-block;
   margin-bottom: 5px;
@@ -774,13 +712,6 @@ watch(() => route.params.word, load, { immediate: true })
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-}
-
-.sense-body p {
-  color: var(--ink-soft);
-  font-size: 15px;
-  line-height: 1.75;
-  overflow-wrap: anywhere;
 }
 
 .inner-empty {

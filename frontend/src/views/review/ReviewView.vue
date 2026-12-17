@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { ArrowRight, Refresh, View } from '@element-plus/icons-vue'
 import { vocabularyApi } from '@/api'
 import DictionaryExtras from '@/components/dictionary/DictionaryExtras.vue'
+import DictionarySenses from '@/components/dictionary/DictionarySenses.vue'
 import { completeTaskByRef } from '@/composables/useTaskCompletion'
 import { errorMessage } from '@/utils/error'
 import type { VocabCard, VocabLookup } from '@/types/api'
@@ -26,6 +27,13 @@ const detailCache = new Map<string, VocabLookup>()
 let detailSeq = 0
 
 const current = computed(() => cards.value[index.value] ?? null)
+const displaySenses = computed(() => detail.value?.senses ?? [])
+const meaningZh = computed(
+  () => detail.value?.definitionZh || current.value?.definitionZh || '',
+)
+const meaningEn = computed(
+  () => detail.value?.definitionEn || current.value?.definitionEn || '',
+)
 const progress = computed(() => {
   if (cards.value.length === 0) return 0
   return Math.round((index.value / cards.value.length) * 100)
@@ -221,9 +229,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
           <div v-else class="answer-area">
             <div class="answer-main">
-              <span class="answer-label">MEANING</span>
-              <h3>{{ current.definitionZh || '暂无释义' }}</h3>
-              <p v-if="current.definitionEn" class="definition-en">{{ current.definitionEn }}</p>
+              <div class="answer-head">
+                <span class="answer-label">MEANING</span>
+                <span v-if="displaySenses.length" class="answer-count">
+                  {{ displaySenses.length }} 个义项
+                </span>
+              </div>
+              <DictionarySenses v-if="displaySenses.length" :senses="displaySenses" />
+              <template v-else>
+                <h3>{{ meaningZh || '暂无释义' }}</h3>
+                <p v-if="meaningEn" class="definition-en">{{ meaningEn }}</p>
+              </template>
             </div>
             <div v-if="current.exampleEn" class="example-block">
               <span class="answer-label">EXAMPLE</span>
@@ -234,15 +250,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
               <span class="answer-label">CONTEXT</span>
               <p class="example-en">{{ current.contextSentence }}</p>
             </div>
-            <p v-if="detailLoading" class="extras-loading">正在加载词典扩展信息…</p>
+            <p v-if="detailLoading" class="extras-loading">正在加载词典释义…</p>
             <DictionaryExtras
               v-else-if="detail"
+              :key="detail.lemma"
+              collapsible
               :exam-types="detail.examTypes"
               :word-forms="detail.wordForms"
               :phrases="detail.phrases"
               :synonyms="detail.synonyms"
-              :max-phrases="5"
-              :max-synonyms="3"
             />
           </div>
         </div>
@@ -444,6 +460,24 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   padding-top: 22px;
   border-top: 1px solid var(--line);
   animation: rise-in 0.35s ease backwards;
+}
+
+.answer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.answer-count {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.answer-main :deep(.sense-list) {
+  margin-top: 8px;
 }
 
 .answer-main h3 {
