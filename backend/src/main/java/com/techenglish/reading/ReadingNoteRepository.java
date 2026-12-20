@@ -11,6 +11,9 @@ public interface ReadingNoteRepository extends JpaRepository<ReadingNote, Long> 
 
     List<ReadingNote> findByUserIdAndArticleIdAndDeletedOrderByIdAsc(Long userId, Long articleId, Integer deleted);
 
+    /** Sync snapshot for one learner: includes soft-deleted rows so tombstones reach the app. */
+    List<ReadingNote> findByUserIdOrderByIdAsc(Long userId);
+
     Optional<ReadingNote> findByUserIdAndArticleIdAndNoteTypeAndTextHashAndDeleted(
             Long userId, Long articleId, String noteType, String textHash, Integer deleted);
 

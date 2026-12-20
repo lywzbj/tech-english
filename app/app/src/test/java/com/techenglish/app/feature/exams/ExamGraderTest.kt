@@ -112,6 +112,30 @@ class ExamGraderTest {
     }
 
     @Test
+    fun skippedPracticeQuestionScoresZeroAsWrong() {
+        val skipped = ExamGrader.grade(
+            "MCQ", """["a","b"]""", "a", "a", 2.0, skipped = true,
+        )
+        assertFalse(skipped.correct!!)
+        assertEquals(0.0, skipped.score, 1e-9)
+        assertTrue(skipped.feedback.contains("不会做"))
+
+        val skippedWriting = ExamGrader.grade(
+            "WRITING", "[]", "model", "my essay", 4.0, skipped = true,
+        )
+        assertFalse(skippedWriting.correct!!)
+        assertFalse(skippedWriting.pending)
+        assertEquals("AI", skippedWriting.judgedBy)
+    }
+
+    @Test
+    fun allBlankCompositeAnswerEncodesToEmptyString() {
+        assertEquals("", ExamGrader.encodeCompositeAnswers(listOf("", "  ")))
+        assertTrue(ExamGrader.isResolved("CLOZE", """[{"stem":"1"}]""", "", false).not())
+        assertTrue(ExamGrader.isResolved("CLOZE", """[{"stem":"1"}]""", "[]", true))
+    }
+
+    @Test
     fun encodingAndDecodingRoundTripCompositeAnswers() {
         val encoded = ExamGrader.encodeCompositeAnswers(listOf("a", "", "c"))
         val decoded = ExamGrader.decodeCompositeAnswers(encoded, 3)

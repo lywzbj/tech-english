@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Quiz
@@ -51,6 +52,7 @@ import com.techenglish.app.feature.auth.LoginScreen
 import com.techenglish.app.feature.concepts.ConceptsRoute
 import com.techenglish.app.feature.dictionary.DictionarySearchRoute
 import com.techenglish.app.feature.exams.ExamsRoute
+import com.techenglish.app.feature.reading.ReadingRoute
 import com.techenglish.app.feature.sync.SyncLoadingDialog
 import com.techenglish.app.feature.sync.SyncSettingsScreen
 import com.techenglish.app.feature.vocabulary.VocabularyRoute
@@ -134,6 +136,11 @@ private fun Shell(app: AppViewModel) {
         Box(Modifier.weight(1f)) {
             when (tab) {
                 Tab.CONCEPTS -> ConceptsRoute(onOpenSync = { overlay = Overlay.SYNC })
+                Tab.READING -> ReadingRoute(
+                    authenticated = state.authenticated,
+                    onLogin = { overlay = Overlay.LOGIN },
+                    onOpenSync = { overlay = Overlay.SYNC },
+                )
                 Tab.DICTIONARY -> DictionarySearchRoute(
                     authenticated = state.authenticated,
                     onLogin = { overlay = Overlay.LOGIN },
@@ -161,6 +168,7 @@ private fun Shell(app: AppViewModel) {
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     CONCEPTS("概念", Icons.Filled.MenuBook),
+    READING("阅读", Icons.Filled.AutoStories),
     DICTIONARY("查词", Icons.Filled.Search),
     EXAMS("试卷", Icons.Filled.Quiz),
     VOCABULARY("生词", Icons.Filled.Bookmarks),

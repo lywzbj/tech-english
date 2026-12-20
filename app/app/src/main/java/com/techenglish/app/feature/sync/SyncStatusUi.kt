@@ -24,9 +24,11 @@ import com.techenglish.app.core.ui.TechCard
 fun syncPhaseLabel(phase: SyncEngine.Phase): String? = when (phase) {
     SyncEngine.Phase.Idle -> null
     is SyncEngine.Phase.Pulling ->
-        if (phase.full) "正在拉取概念知识与试卷…" else "正在更新概念知识与试卷…"
+        if (phase.full) "正在拉取概念、试卷与阅读文章…" else "正在更新概念、试卷与阅读文章…"
     SyncEngine.Phase.PushingWords -> "正在上传本地查词记录…"
+    SyncEngine.Phase.PushingReading -> "正在上传阅读笔记与进度…"
     SyncEngine.Phase.Pushing -> "正在推送本机答题记录…"
+    SyncEngine.Phase.PushingPractice -> "正在上传练习备份…"
     SyncEngine.Phase.Saving -> "正在写入本地数据库…"
     is SyncEngine.Phase.Done -> phase.error?.let { "同步失败：$it" } ?: "同步完成"
 }

@@ -58,6 +58,10 @@ fun SyncSettingsScreen(app: AppViewModel, onBack: () -> Unit) {
         .collectAsState(initial = emptyList())
     val cachedWords by remember { Graph.db.syncDao().dictionaryWordCount() }
         .collectAsState(initial = 0)
+    val readingArticles by remember { Graph.db.syncDao().readingArticleCount() }
+        .collectAsState(initial = 0)
+    val readingNotes by remember { Graph.db.syncDao().readingNoteCount() }
+        .collectAsState(initial = 0)
 
     val initial = remember { splitServer(state.serverUrl) }
     var host by remember { mutableStateOf(initial.first) }
@@ -110,7 +114,7 @@ fun SyncSettingsScreen(app: AppViewModel, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "首次进入 App 会自动从服务器拉取概念知识与试卷；查词直接请求有道在线词典，并缓存到本地后与服务端同步。这里可修改服务端的 IP 地址和端口。",
+                        "首次进入 App 会自动从服务器拉取概念知识、试卷与阅读文章；查词直接请求有道在线词典，并缓存到本地后与服务端同步。这里可修改服务端的 IP 地址和端口。",
                         style = TechTypography.body,
                         color = Tech.colors.muted,
                     )
@@ -176,7 +180,8 @@ fun SyncSettingsScreen(app: AppViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "${concepts.size} 个概念节点 · ${papers.size} 份试卷 · " +
-                            "${papers.sumOf { it.questionCount }} 道题目 · ${cachedWords} 个已缓存单词",
+                            "${papers.sumOf { it.questionCount }} 道题目 · ${readingArticles} 篇阅读 · " +
+                            "${readingNotes} 条阅读笔记 · ${cachedWords} 个已缓存单词",
                         style = TechTypography.body,
                         color = Tech.colors.inkSoft,
                     )
@@ -224,9 +229,9 @@ fun SyncSettingsScreen(app: AppViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Text(
                         if (state.authenticated) {
-                            "已登录 ${state.user?.email.orEmpty()}：答题记录与快照会同步到账号历史。"
+                            "已登录 ${state.user?.email.orEmpty()}：答题记录、阅读笔记与阅读进度会同步到账号。"
                         } else {
-                            "未登录：只同步公开内容；登录后可同步并查看自己的历史答题记录。"
+                            "未登录：只同步公开内容；登录后可同步并查看自己的历史答题记录与阅读笔记。"
                         },
                         style = TechTypography.body,
                         color = Tech.colors.muted,

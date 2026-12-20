@@ -300,6 +300,7 @@ data class AttemptRow(
     val id: Long,
     val examPaperId: Long,
     val status: String,
+    val mode: String = "EXAM",
     val startedAt: String,
     val submittedAt: String? = null,
     val elapsedSeconds: Int? = null,
@@ -308,6 +309,13 @@ data class AttemptRow(
     val totalScore: Double = 0.0,
     val updatedAt: String? = null,
     val deleted: Int = 0,
+    val progress: PracticeProgressDto? = null,
+)
+
+@Serializable
+data class PracticeProgressDto(
+    val answers: List<AnswerItem> = emptyList(),
+    val lastQuestionIndex: Int = 0,
 )
 
 @Serializable
@@ -340,16 +348,42 @@ data class PullResponse(
     val dictionaryWords: List<DictionaryWordRow> = emptyList(),
     val attempts: List<AttemptRow> = emptyList(),
     val attemptQuestions: List<AttemptQuestionRow> = emptyList(),
+    val readingTags: List<ReadingTagRow> = emptyList(),
+    val readingArticles: List<ReadingArticleRow> = emptyList(),
+    val readingQuestions: List<ReadingQuestionRow> = emptyList(),
+    val readingNotes: List<ReadingNoteRow> = emptyList(),
+    val readingProgress: List<ReadingProgressRow> = emptyList(),
+    val readingSessions: List<ReadingSessionRow> = emptyList(),
 )
 
 @Serializable
-data class AnswerItem(val questionId: Long, val answer: String? = null)
+data class AnswerItem(
+    val questionId: Long,
+    val answer: String? = null,
+    val skipped: Boolean = false,
+)
 
 @Serializable
 data class PushAttemptRequest(
     val paperId: Long,
     val elapsedSeconds: Int? = null,
     val answers: List<AnswerItem> = emptyList(),
+    val mode: String = "EXAM",
+)
+
+@Serializable
+data class PushPracticeRequest(
+    val paperId: Long,
+    val answers: List<AnswerItem> = emptyList(),
+    val lastQuestionIndex: Int = 0,
+)
+
+@Serializable
+data class PushPracticeResponse(
+    val attemptId: Long = 0,
+    val paperId: Long = 0,
+    val updatedAt: String? = null,
+    val progress: PracticeProgressDto? = null,
 )
 
 @Serializable
@@ -374,3 +408,153 @@ data class ApiError(
     val code: String? = null,
     val message: String? = null,
 )
+
+// ---- reading lab sync DTOs（backend/com/techenglish/sync/SyncDtos.java 镜像） ----
+
+@Serializable
+data class ReadingTagRow(
+    val id: Long,
+    val name: String,
+    val sourceType: String? = null,
+    val sortOrder: Int = 0,
+    val enabled: Boolean = true,
+    val updatedAt: String? = null,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class ReadingArticleRow(
+    val id: Long,
+    val title: String,
+    val subtitle: String? = null,
+    val sourceType: String? = null,
+    val tagId: Long? = null,
+    val sourceUrl: String? = null,
+    val summary: String? = null,
+    val contentMd: String = "",
+    val wordCount: Int = 0,
+    val cefrLevel: String = "",
+    val topicsJson: String? = null,
+    val estimatedMinutes: Int = 0,
+    val updatedAt: String? = null,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class ReadingQuestionRow(
+    val id: Long,
+    val articleId: Long,
+    val type: String = "",
+    val prompt: String = "",
+    val optionsJson: String? = null,
+    val answer: String = "",
+    val explanation: String? = null,
+    val sortOrder: Int = 0,
+    val updatedAt: String? = null,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class ReadingNoteRow(
+    val id: Long,
+    val articleId: Long,
+    val noteType: String = "SENTENCE",
+    val selectedText: String = "",
+    val contextText: String? = null,
+    val headingId: String? = null,
+    val headingText: String? = null,
+    val memo: String? = null,
+    val aiJson: String? = null,
+    val promptVersion: String? = null,
+    val provider: String? = null,
+    val model: String? = null,
+    val grammarTopicId: Long? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class ReadingProgressRow(
+    val articleId: Long,
+    val scrollPercent: Int = 0,
+    val updatedAt: String? = null,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class ReadingSessionRow(
+    val id: Long,
+    val articleId: Long,
+    val startedAt: String? = null,
+    val finishedAt: String? = null,
+    val minutes: Int = 0,
+    val questionsCorrect: Int = 0,
+    val questionsTotal: Int = 0,
+    val updatedAt: String? = null,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class ReadingNotePushRow(
+    val localId: Long,
+    val serverId: Long? = null,
+    val articleId: Long,
+    val noteType: String,
+    val selectedText: String,
+    val contextText: String? = null,
+    val headingId: String? = null,
+    val headingText: String? = null,
+    val memo: String? = null,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class PushReadingNotesRequest(val notes: List<ReadingNotePushRow>)
+
+@Serializable
+data class ReadingNotePushResult(
+    val localId: Long,
+    val removed: Boolean = false,
+    val note: ReadingNoteRow? = null,
+)
+
+@Serializable
+data class PushReadingNotesResponse(val results: List<ReadingNotePushResult> = emptyList())
+
+@Serializable
+data class ReadingProgressPushRow(val articleId: Long, val scrollPercent: Int)
+
+@Serializable
+data class PushReadingProgressRequest(val progress: List<ReadingProgressPushRow>)
+
+@Serializable
+data class PushReadingProgressResponse(val progress: List<ReadingProgressRow> = emptyList())
+
+@Serializable
+data class ReadingAnswerItem(val questionId: Long, val answer: String = "")
+
+@Serializable
+data class PushReadingSessionRequest(
+    val localId: Long,
+    val articleId: Long,
+    val minutes: Int,
+    val answers: List<ReadingAnswerItem> = emptyList(),
+)
+
+@Serializable
+data class PushReadingSessionsRequest(val sessions: List<PushReadingSessionRequest>)
+
+@Serializable
+data class PushReadingSessionResult(
+    val localId: Long,
+    val session: ReadingSessionRow? = null,
+    val total: Int = 0,
+    val correct: Int = 0,
+    val score: Double = 0.0,
+    val message: String = "",
+)
+
+@Serializable
+data class PushReadingSessionsResponse(val results: List<PushReadingSessionResult> = emptyList())
+

@@ -81,6 +81,7 @@ class AppViewModel : ViewModel() {
         viewModelScope.launch {
             val dao = Graph.db.syncDao()
             val needsContent = !Graph.sessionStore.contentSynced() ||
+                !Graph.sessionStore.readingSynced() ||
                 dao.conceptNodeCount() == 0 ||
                 dao.paperCount() == 0
             if (needsContent) {
@@ -143,10 +144,13 @@ class AppViewModel : ViewModel() {
                 // 换服务器后旧游标/旧会话都不再可靠，重新全量拉公开内容。
                 Graph.sessionStore.saveContentCursor("")
                 Graph.sessionStore.saveContentSynced(false)
+                Graph.sessionStore.saveReadingSynced(false)
                 Graph.apiClient.clearLocalSession()
                 Graph.db.syncDao().wipeAttempts()
-                // 换服务器后本地已缓存单词需要重新上传到新服务端。
+                Graph.db.syncDao().wipeReadingPersonal()
+                // 换服务器后本地已缓存单词与练习备份需要重新上传到新服务端。
                 Graph.db.syncDao().markAllDictionaryWordsUnsynced()
+                Graph.db.syncDao().markAllPracticeProgressDirty()
                 _state.value = _state.value.copy(
                     authenticated = false,
                     user = null,
@@ -304,6 +308,10 @@ class AppViewModel : ViewModel() {
                     append("同步成功：已同步 ${done.pulled} 项")
                     if (done.pushed > 0) append(" · 推送 ${done.pushed} 份作答")
                     if (done.wordsPushed > 0) append(" · 上传 ${done.wordsPushed} 个单词")
+                    if (done.practicePushed > 0) append(" · 上传 ${done.practicePushed} 份练习备份")
+                    if (done.readingNotesPushed > 0) {
+                        append(" · 上传 ${done.readingNotesPushed} 条阅读笔记")
+                    }
                 }
                 _state.value = _state.value.copy(
                     syncing = false,

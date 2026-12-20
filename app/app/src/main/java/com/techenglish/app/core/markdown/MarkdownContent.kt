@@ -2,6 +2,8 @@ package com.techenglish.app.core.markdown
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,16 +23,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -68,6 +79,7 @@ import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text
 import org.commonmark.node.ThematicBreak
 import org.commonmark.parser.Parser
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Markdown → Compose 渲染器（讲义正文 / 试卷材料块 / 解析共用），
@@ -102,13 +114,17 @@ fun extractToc(markdown: String): List<TocEntry> {
 /** 正文统一行高（15sp / 27sp ≈ 1.8，贴近前端 .prose line-height 1.8）。 */
 private val ReadingBody = TechTypography.body.copy(lineHeight = 27.sp)
 
-/** 渲染整篇 markdown；highlightAnchor 命中的标题加绿底（TOC 跳转反馈）。 */
+/** 正文英文单词点按回调：word 为选中的单词，context 为所在块内语境句。 */
+private val LocalMarkdownWordClick = compositionLocalOf<((String, String) -> Unit)?> { null }
+
+/** 渲染整篇 markdown；highlightAnchor 命中的标题加绿底（TOC 跳转反馈）；onWordClick 可选启用点词查词。 */
 @Composable
 fun MarkdownContent(
     markdown: String,
     modifier: Modifier = Modifier,
     highlightAnchor: String? = null,
     highlightTick: Int = 0,
+    onWordClick: ((word: String, context: String) -> Unit)? = null,
 ) {
     val blocks = remember(markdown) {
         val doc = MarkdownParser.parse(markdown)
@@ -136,30 +152,43 @@ fun MarkdownContent(
             requesters[highlightAnchor]?.bringIntoView()
         }
     }
-    Column(modifier = modifier) {
-        var headingCounter = 0
-        blocks.forEachIndexed { index, node ->
-            // 标题前留更大段距，正文块之间 12dp，接近网页 .prose 的阅读节奏。
-            val topGap = when {
-                index == 0 -> 0.dp
-                node is Heading -> when (node.level) {
-                    1, 2 -> 20.dp
-                    3 -> 16.dp
+    val latestOnWordClick = rememberUpdatedState(onWordClick)
+    val wordClickHandler: ((String, String) -> Unit)? = remember(onWordClick == null) {
+        if (onWordClick == null) {
+            null
+        } else {
+            { word: String, context: String ->
+                latestOnWordClick.value?.invoke(word, context)
+                Unit
+            }
+        }
+    }
+    CompositionLocalProvider(LocalMarkdownWordClick provides wordClickHandler) {
+        Column(modifier = modifier) {
+            var headingCounter = 0
+            blocks.forEachIndexed { index, node ->
+                // 标题前留更大段距，正文块之间 12dp，接近网页 .prose 的阅读节奏。
+                val topGap = when {
+                    index == 0 -> 0.dp
+                    node is Heading -> when (node.level) {
+                        1, 2 -> 20.dp
+                        3 -> 16.dp
+                        else -> 12.dp
+                    }
                     else -> 12.dp
                 }
-                else -> 12.dp
-            }
-            if (topGap > 0.dp) Spacer(Modifier.height(topGap))
-            if (node is Heading) {
-                headingCounter++
-                val anchor = "heading-$headingCounter"
-                RenderBlock(
-                    node = node,
-                    highlight = highlightAnchor == anchor,
-                    requester = requesters[anchor],
-                )
-            } else {
-                RenderBlock(node)
+                if (topGap > 0.dp) Spacer(Modifier.height(topGap))
+                if (node is Heading) {
+                    headingCounter++
+                    val anchor = "heading-$headingCounter"
+                    RenderBlock(
+                        node = node,
+                        highlight = highlightAnchor == anchor,
+                        requester = requesters[anchor],
+                    )
+                } else {
+                    RenderBlock(node)
+                }
             }
         }
     }
@@ -224,8 +253,8 @@ private fun HeadingBlock(
                 else Modifier
             ),
     ) {
-        Text(
-            text,
+        WordClickableText(
+            text = AnnotatedString(text),
             style = style.copy(fontFamily = TechTypography.fontReading),
             color = Tech.colors.ink,
         )
@@ -235,7 +264,7 @@ private fun HeadingBlock(
 @Composable
 private fun InlineText(node: Node, base: TechTextStyle) {
     val annotated = buildAnnotated(node, base, Tech.colors.surface3)
-    Text(
+    WordClickableText(
         text = annotated,
         style = base,
         color = Tech.colors.inkSoft,
@@ -244,6 +273,113 @@ private fun InlineText(node: Node, base: TechTextStyle) {
 }
 
 private typealias TechTextStyle = androidx.compose.ui.text.TextStyle
+
+private data class WordHit(val word: String, val start: Int, val end: Int)
+
+private val WORD_PATTERN = Regex("[A-Za-z][A-Za-z'-]*")
+
+/**
+ * 正文文本：配置了 onWordClick 时监听点按并通过 TextLayoutResult 定位英文单词。
+ * 手势只观察不消费事件，长按选择复制、滚动等原有交互不受影响。
+ */
+@Composable
+private fun WordClickableText(
+    text: AnnotatedString,
+    style: TechTextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign? = null,
+) {
+    val onWordClick = LocalMarkdownWordClick.current
+    val plainText = text.text
+    val words = remember(plainText) {
+        WORD_PATTERN.findAll(plainText).mapNotNull { match ->
+            val word = match.value.trim('\'', '-')
+            if (word.length < 2) {
+                null
+            } else {
+                WordHit(word, match.range.first, match.range.last + 1)
+            }
+        }.toList()
+    }
+    var layoutResult by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val textModifier = if (onWordClick == null || words.isEmpty()) {
+        modifier
+    } else {
+        modifier.pointerInput(plainText, onWordClick, words) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var tapped = false
+                var cancelled = false
+                withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            cancelled = true
+                            break
+                        }
+                        if (change.changedToUpIgnoreConsumed()) {
+                            tapped = true
+                            break
+                        }
+                        if ((change.position - down.position).getDistance() >
+                            viewConfiguration.touchSlop
+                        ) {
+                            cancelled = true
+                            break
+                        }
+                        if (change.isConsumed) {
+                            cancelled = true
+                            break
+                        }
+                    }
+                }
+                if (tapped && !cancelled) {
+                    val result = layoutResult
+                    if (result != null) {
+                        val offset = result.getOffsetForPosition(down.position)
+                        val hit = words.firstOrNull { offset in it.start..it.end }
+                        if (hit != null) {
+                            onWordClick(
+                                hit.word,
+                                sentenceAround(plainText, hit.start, hit.end),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Text(
+        text = text,
+        style = style,
+        color = color,
+        textAlign = textAlign,
+        onTextLayout = { layoutResult = it },
+        modifier = textModifier,
+    )
+}
+
+/** 取单词所在语境句（无标点时截取前后片段），用于生词本语境与查词弹层展示。 */
+private fun sentenceAround(text: String, start: Int, end: Int): String {
+    var sentenceStart = start
+    while (sentenceStart > 0 && start - sentenceStart < 140) {
+        val ch = text[sentenceStart - 1]
+        if (ch == '.' || ch == '!' || ch == '?' || ch == ';' || ch == '。' || ch == '；') break
+        sentenceStart--
+    }
+    var sentenceEnd = end
+    while (sentenceEnd < text.length && sentenceEnd - start < 200) {
+        val ch = text[sentenceEnd]
+        sentenceEnd++
+        if (ch == '.' || ch == '!' || ch == '?') break
+    }
+    return text.substring(sentenceStart, sentenceEnd)
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(220)
+}
 
 @Composable
 private fun ListBlock(node: Node, ordered: Boolean) {
@@ -495,7 +631,7 @@ private fun TableComposable(node: TableBlock) {
                                         .padding(horizontal = 8.dp, vertical = 9.dp),
                                 ) {
                                     if (cell != null) {
-                                        Text(
+                                        WordClickableText(
                                             text = buildAnnotated(cell, cellStyle, c.surface3),
                                             style = cellStyle.copy(
                                                 fontWeight = if (isHeader) {

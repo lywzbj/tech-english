@@ -97,6 +97,8 @@ data class AttemptEntity(
     val updatedAt: String,
     /** 1 = 手机本地判分、尚未推送；推送后由服务器行覆盖。 */
     val localOnly: Int = 0,
+    /** PRACTICE（不限时、可续做）或 EXAM（限时考试）。 */
+    val mode: String = "EXAM",
 )
 
 @Entity(tableName = "exam_attempt_question")
@@ -113,6 +115,113 @@ data class AttemptQuestionEntity(
     val feedback: String?,
     val updatedAt: String,
     val localOnly: Int = 0,
+    /** 练习模式标记“不会做”：同步给服务端按错题判分，历史记录默认 0。 */
+    val skipped: Int = 0,
+)
+
+/**
+ * 练习模式本地进度（每份试卷最多一条未完成练习）：答案、不会做题号与当前题序。
+ * 练习不限时，返回/退出时落库，下次进入自动恢复；提交后删除。
+ */
+@Entity(tableName = "practice_progress")
+data class PracticeProgressEntity(
+    @PrimaryKey val paperId: Long,
+    val progressJson: String,
+    val updatedAt: String,
+    /** 1 = 本机有新改动待上传；0 = 已与服务端对齐。 */
+    val dirty: Int = 1,
+)
+
+/** 阅读文档类型标签（reading_tag 镜像）。 */
+@Entity(tableName = "reading_tag")
+data class ReadingTagEntity(
+    @PrimaryKey val id: Long,
+    val name: String,
+    val sourceType: String? = null,
+    val sortOrder: Int = 0,
+    val enabled: Boolean = true,
+    val updatedAt: String,
+)
+
+/** 阅读文章（reading_article 镜像，含完整 Markdown 正文，离线可读）。 */
+@Entity(tableName = "reading_article")
+data class ReadingArticleEntity(
+    @PrimaryKey val id: Long,
+    val title: String,
+    val subtitle: String? = null,
+    val sourceType: String,
+    val tagId: Long? = null,
+    val sourceUrl: String? = null,
+    val summary: String? = null,
+    val contentMd: String,
+    val wordCount: Int = 0,
+    val cefrLevel: String = "",
+    val topicsJson: String = "[]",
+    val estimatedMinutes: Int = 0,
+    val updatedAt: String,
+)
+
+/** 文章阅读理解题（question 表 domain=READING 静态题镜像，含答案供本地判分）。 */
+@Entity(tableName = "reading_question")
+data class ReadingQuestionEntity(
+    @PrimaryKey val id: Long,
+    val articleId: Long,
+    val type: String,
+    val prompt: String,
+    val optionsJson: String = "[]",
+    val answer: String = "",
+    val explanation: String? = null,
+    val sortOrder: Int = 0,
+    val updatedAt: String,
+)
+
+/**
+ * 阅读笔记（reading_note 镜像）：服务端行 id 为正，离线新建用负数临时 id；
+ * dirty=1 表示本地有改动（新建/删除）待同步；删除用 deleted=1 墓碑保留待推送。
+ */
+@Entity(tableName = "reading_note")
+data class ReadingNoteEntity(
+    @PrimaryKey val id: Long,
+    val articleId: Long,
+    val noteType: String,
+    val selectedText: String,
+    val contextText: String? = null,
+    val headingId: String? = null,
+    val headingText: String? = null,
+    val memo: String? = null,
+    val aiJson: String? = null,
+    val promptVersion: String? = null,
+    val provider: String? = null,
+    val model: String? = null,
+    val grammarTopicId: Long? = null,
+    val createdAt: String,
+    val updatedAt: String,
+    val deleted: Int = 0,
+    val dirty: Int = 1,
+)
+
+/** 阅读进度（reading_progress 镜像，按文章保存滚动百分比）。 */
+@Entity(tableName = "reading_progress")
+data class ReadingProgressEntity(
+    @PrimaryKey val articleId: Long,
+    val scrollPercent: Int = 0,
+    val updatedAt: String,
+    val dirty: Int = 1,
+)
+
+/** 阅读完成记录（reading_session 镜像）；本地完成行 localOnly=1，answersJson 供同步重判。 */
+@Entity(tableName = "reading_session")
+data class ReadingSessionEntity(
+    @PrimaryKey val id: Long,
+    val articleId: Long,
+    val startedAt: String,
+    val finishedAt: String? = null,
+    val minutes: Int = 0,
+    val questionsCorrect: Int = 0,
+    val questionsTotal: Int = 0,
+    val updatedAt: String,
+    val localOnly: Int = 0,
+    val answersJson: String? = null,
 )
 
 /**
@@ -309,7 +418,7 @@ interface SyncDao {
     @Query(
         """
         SELECT a.id, a.paperId, a.status, a.startedAt, a.submittedAt, a.elapsedSeconds,
-               a.overtime, a.score, a.totalScore, a.updatedAt, a.localOnly
+               a.overtime, a.score, a.totalScore, a.updatedAt, a.localOnly, a.mode
         FROM exam_attempt a WHERE a.paperId = :paperId ORDER BY a.startedAt DESC
         """
     )
@@ -321,7 +430,7 @@ interface SyncDao {
     @Query("SELECT * FROM exam_attempt_question WHERE attemptId = :attemptId ORDER BY id")
     suspend fun attemptQuestions(attemptId: Long): List<AttemptQuestionEntity>
 
-    @Query("SELECT * FROM exam_attempt WHERE localOnly = 1")
+    @Query("SELECT * FROM exam_attempt WHERE localOnly = 1 AND status = 'SUBMITTED'")
     suspend fun localAttempts(): List<AttemptEntity>
 
     @Query("DELETE FROM exam_attempt_question WHERE attemptId = :attemptId AND localOnly = 1")
@@ -345,11 +454,35 @@ interface SyncDao {
     @Query("DELETE FROM exam_attempt")
     suspend fun deleteAllAttempts()
 
+    // ---- 练习进度 ----
+
+    @Query("SELECT * FROM practice_progress WHERE paperId = :paperId LIMIT 1")
+    suspend fun practiceProgress(paperId: Long): PracticeProgressEntity?
+
+    @Query("SELECT * FROM practice_progress WHERE dirty = 1 ORDER BY paperId")
+    suspend fun dirtyPracticeProgress(): List<PracticeProgressEntity>
+
+    @Query("SELECT * FROM practice_progress ORDER BY paperId")
+    suspend fun allPracticeProgress(): List<PracticeProgressEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPracticeProgress(progress: PracticeProgressEntity)
+
+    @Query("DELETE FROM practice_progress WHERE paperId = :paperId")
+    suspend fun deletePracticeProgress(paperId: Long)
+
+    @Query("DELETE FROM practice_progress")
+    suspend fun deleteAllPracticeProgress()
+
+    @Query("UPDATE practice_progress SET dirty = 1")
+    suspend fun markAllPracticeProgressDirty()
+
     /** 退出登录/切换服务器时清空本机个人作答缓存。 */
     @Transaction
     suspend fun wipeAttempts() {
         deleteAllAttemptQuestions()
         deleteAllAttempts()
+        deleteAllPracticeProgress()
     }
 
     @Transaction
@@ -384,6 +517,130 @@ interface SyncDao {
     @Query("SELECT COUNT(*) FROM dictionary_word")
     fun dictionaryWordCount(): Flow<Int>
 
+    // ---- 阅读实验室 ----
+
+    @Query("SELECT * FROM reading_tag ORDER BY sortOrder, id")
+    fun readingTags(): Flow<List<ReadingTagEntity>>
+
+    @Query("SELECT * FROM reading_tag WHERE id = :id LIMIT 1")
+    suspend fun readingTag(id: Long): ReadingTagEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingTags(tags: List<ReadingTagEntity>)
+
+    @Query("DELETE FROM reading_tag WHERE id IN (:ids)")
+    suspend fun deleteReadingTags(ids: List<Long>)
+
+    @Query("SELECT * FROM reading_article ORDER BY sourceType, id")
+    fun readingArticles(): Flow<List<ReadingArticleEntity>>
+
+    @Query("SELECT * FROM reading_article WHERE id = :id")
+    suspend fun readingArticle(id: Long): ReadingArticleEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingArticles(articles: List<ReadingArticleEntity>)
+
+    @Query("DELETE FROM reading_article WHERE id IN (:ids)")
+    suspend fun deleteReadingArticles(ids: List<Long>)
+
+    @Query("SELECT * FROM reading_question WHERE articleId = :articleId ORDER BY sortOrder, id")
+    suspend fun readingQuestions(articleId: Long): List<ReadingQuestionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingQuestions(questions: List<ReadingQuestionEntity>)
+
+    @Query("DELETE FROM reading_question WHERE id IN (:ids)")
+    suspend fun deleteReadingQuestions(ids: List<Long>)
+
+    @Query("SELECT * FROM reading_note WHERE articleId = :articleId AND deleted = 0 ORDER BY createdAt, id")
+    fun readingNotesForArticle(articleId: Long): Flow<List<ReadingNoteEntity>>
+
+    @Query("SELECT COUNT(*) FROM reading_note WHERE deleted = 0")
+    fun readingNoteCount(): Flow<Int>
+
+    @Query("SELECT * FROM reading_note WHERE id = :id LIMIT 1")
+    suspend fun readingNote(id: Long): ReadingNoteEntity?
+
+    @Query("SELECT * FROM reading_note WHERE dirty = 1 ORDER BY id")
+    suspend fun dirtyReadingNotes(): List<ReadingNoteEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingNote(note: ReadingNoteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingNotes(notes: List<ReadingNoteEntity>)
+
+    @Query("DELETE FROM reading_note WHERE id = :id")
+    suspend fun deleteReadingNote(id: Long)
+
+    @Query("DELETE FROM reading_note")
+    suspend fun deleteAllReadingNotes()
+
+    @Transaction
+    suspend fun replaceReadingNote(oldId: Long, note: ReadingNoteEntity) {
+        if (oldId != note.id) deleteReadingNote(oldId)
+        upsertReadingNote(note)
+    }
+
+    @Query("SELECT * FROM reading_progress")
+    fun readingProgressAll(): Flow<List<ReadingProgressEntity>>
+
+    @Query("SELECT * FROM reading_progress ORDER BY articleId")
+    suspend fun allReadingProgress(): List<ReadingProgressEntity>
+
+    @Query("SELECT * FROM reading_progress WHERE articleId = :articleId LIMIT 1")
+    suspend fun readingProgress(articleId: Long): ReadingProgressEntity?
+
+    @Query("SELECT * FROM reading_progress WHERE dirty = 1 ORDER BY articleId")
+    suspend fun dirtyReadingProgress(): List<ReadingProgressEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingProgress(progress: ReadingProgressEntity)
+
+    @Query("DELETE FROM reading_progress WHERE articleId = :articleId")
+    suspend fun deleteReadingProgress(articleId: Long)
+
+    @Query("DELETE FROM reading_progress")
+    suspend fun deleteAllReadingProgress()
+
+    @Query("UPDATE reading_progress SET dirty = 1")
+    suspend fun markAllReadingProgressDirty()
+
+    @Query("SELECT * FROM reading_session")
+    fun readingSessions(): Flow<List<ReadingSessionEntity>>
+
+    @Query("SELECT * FROM reading_session WHERE id = :id LIMIT 1")
+    suspend fun readingSession(id: Long): ReadingSessionEntity?
+
+    @Query("SELECT COUNT(*) FROM reading_session WHERE articleId = :articleId")
+    suspend fun readingSessionCount(articleId: Long): Int
+
+    @Query("SELECT * FROM reading_session WHERE localOnly = 1 ORDER BY id")
+    suspend fun localReadingSessions(): List<ReadingSessionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingSessions(sessions: List<ReadingSessionEntity>)
+
+    @Query("DELETE FROM reading_session WHERE id IN (:ids) AND localOnly = 0")
+    suspend fun deleteReadingSessions(ids: List<Long>)
+
+    @Query("DELETE FROM reading_session WHERE id = :id AND localOnly = 1")
+    suspend fun deleteLocalReadingSession(id: Long)
+
+    @Query("DELETE FROM reading_session")
+    suspend fun deleteAllReadingSessions()
+
+    @Query("SELECT COUNT(*) FROM reading_article")
+    fun readingArticleCount(): Flow<Int>
+
+    /** 切换服务器时清空本机个人阅读数据（文章/题库属于公开内容，不清）。 */
+    @Transaction
+    suspend fun wipeReadingPersonal() {
+        deleteAllReadingNotes()
+        deleteAllReadingProgress()
+        deleteAllReadingSessions()
+    }
+
     // ---- 本地账号 ----
 
     @Query("SELECT * FROM app_user WHERE LOWER(email) = LOWER(:email) AND deleted = 0 LIMIT 1")
@@ -407,9 +664,12 @@ interface SyncDao {
         ConceptNodeEntity::class, PaperEntity::class, PaperQuestionEntity::class,
         QuestionEntity::class, WordTagEntity::class, WordTagLinkEntity::class,
         DictionaryWordEntity::class,
-        AttemptEntity::class, AttemptQuestionEntity::class, AppUserEntity::class,
+        AttemptEntity::class, AttemptQuestionEntity::class, PracticeProgressEntity::class,
+        ReadingTagEntity::class, ReadingArticleEntity::class, ReadingQuestionEntity::class,
+        ReadingNoteEntity::class, ReadingProgressEntity::class, ReadingSessionEntity::class,
+        AppUserEntity::class,
     ],
-    version = 3,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

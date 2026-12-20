@@ -48,7 +48,13 @@ public final class SyncDtos {
             List<WordTagLinkRow> wordTagLinks,
             List<DictionaryWordRow> dictionaryWords,
             List<AttemptRow> attempts,
-            List<AttemptQuestionRow> attemptQuestions
+            List<AttemptQuestionRow> attemptQuestions,
+            List<ReadingTagRow> readingTags,
+            List<ReadingArticleRow> readingArticles,
+            List<ReadingQuestionRow> readingQuestions,
+            List<ReadingNoteRow> readingNotes,
+            List<ReadingProgressRow> readingProgress,
+            List<ReadingSessionRow> readingSessions
     ) {
     }
 
@@ -173,6 +179,7 @@ public final class SyncDtos {
             Long id,
             Long examPaperId,
             String status,
+            String mode,
             Instant startedAt,
             Instant submittedAt,
             Integer elapsedSeconds,
@@ -180,7 +187,19 @@ public final class SyncDtos {
             BigDecimal score,
             BigDecimal totalScore,
             Instant updatedAt,
-            int deleted
+            int deleted,
+            PracticeProgressRow progress
+    ) {
+    }
+
+    /**
+     * 未提交练习的进度备份（对应 exam_attempt.progress_json）：答案（含 skipped 标记）
+     * 与当前题序。只在 mode=PRACTICE 且 status=IN_PROGRESS 时下发，供 App 续做；
+     * 练习提交后 progress 为空，App 收到后清掉本地练习备份。
+     */
+    public record PracticeProgressRow(
+            List<ExamApiDtos.AnswerItem> answers,
+            int lastQuestionIndex
     ) {
     }
 
@@ -201,12 +220,34 @@ public final class SyncDtos {
     ) {
     }
 
+    /** App 上传练习备份：服务端复用/创建进行中的练习 attempt 并保存进度。 */
+    public record PushPracticeRequest(
+            Long paperId,
+            List<ExamApiDtos.AnswerItem> answers,
+            Integer lastQuestionIndex
+    ) {
+    }
+
+    /** 练习备份写入后的服务端规范行，供 App 回写本地并标记已同步。 */
+    public record PushPracticeResponse(
+            Long attemptId,
+            Long paperId,
+            Instant updatedAt,
+            PracticeProgressRow progress
+    ) {
+    }
+
     /** Push of one offline sitting: the server re-runs grading from the raw answers. */
     public record PushAttemptRequest(
             Long paperId,
             Integer elapsedSeconds,
-            List<ExamApiDtos.AnswerItem> answers
+            List<ExamApiDtos.AnswerItem> answers,
+            String mode
     ) {
+        public PushAttemptRequest(Long paperId, Integer elapsedSeconds,
+                                  List<ExamApiDtos.AnswerItem> answers) {
+            this(paperId, elapsedSeconds, answers, null);
+        }
     }
 
     /** Echoes the head of the re-graded SubmitResponse; per-item detail arrives with the pull. */
@@ -223,4 +264,165 @@ public final class SyncDtos {
             Instant submittedAt
     ) {
     }
+
+// ---- Reading Lab sync rows ------------------------------------------------
+
+/** reading_tag row (global document types, enabled flag included). */
+public record ReadingTagRow(
+        Long id,
+        String name,
+        String sourceType,
+        int sortOrder,
+        boolean enabled,
+        Instant updatedAt,
+        int deleted
+) {
+}
+
+/** reading_article row: full Markdown body lets the app read offline. */
+public record ReadingArticleRow(
+        Long id,
+        String title,
+        String subtitle,
+        String sourceType,
+        Long tagId,
+        String sourceUrl,
+        String summary,
+        String contentMd,
+        int wordCount,
+        String cefrLevel,
+        String topicsJson,
+        int estimatedMinutes,
+        Instant updatedAt,
+        int deleted
+) {
+}
+
+/** Static reading-comprehension question; answer included for local grading. */
+public record ReadingQuestionRow(
+        Long id,
+        Long articleId,
+        String type,
+        String prompt,
+        String optionsJson,
+        String answer,
+        String explanation,
+        Integer sortOrder,
+        Instant updatedAt,
+        int deleted
+) {
+}
+
+/** reading_note row (owner-scoped); aiJson is the stored structured explanation document. */
+public record ReadingNoteRow(
+        Long id,
+        Long articleId,
+        String noteType,
+        String selectedText,
+        String contextText,
+        String headingId,
+        String headingText,
+        String memo,
+        String aiJson,
+        String promptVersion,
+        String provider,
+        String model,
+        Long grammarTopicId,
+        Instant createdAt,
+        Instant updatedAt,
+        int deleted
+) {
+}
+
+/** reading_progress row: last scroll percentage for one article. */
+public record ReadingProgressRow(
+        Long articleId,
+        int scrollPercent,
+        Instant updatedAt,
+        int deleted
+) {
+}
+
+/** reading_session row: one completed-reading record (used for read state/history). */
+public record ReadingSessionRow(
+        Long id,
+        Long articleId,
+        Instant startedAt,
+        Instant finishedAt,
+        int minutes,
+        int questionsCorrect,
+        int questionsTotal,
+        Instant updatedAt,
+        int deleted
+) {
+}
+
+/**
+ * App 上传的阅读笔记：localId 为客户本地行 id（负数为离线新建），serverId 仅在
+ * 删除/更新已同步笔记时存在；deleted=1 表示删除。
+ */
+public record ReadingNotePushRow(
+        Long localId,
+        Long serverId,
+        Long articleId,
+        String noteType,
+        String selectedText,
+        String contextText,
+        String headingId,
+        String headingText,
+        String memo,
+        int deleted
+) {
+}
+
+public record PushReadingNotesRequest(List<ReadingNotePushRow> notes) {
+}
+
+/** removed=true 表示该笔记在服务端已删除/不存在，客户端应删除本地行。 */
+public record ReadingNotePushResult(
+        Long localId,
+        boolean removed,
+        ReadingNoteRow note
+) {
+}
+
+public record PushReadingNotesResponse(List<ReadingNotePushResult> results) {
+}
+
+public record ReadingProgressPushRow(Long articleId, Integer scrollPercent) {
+}
+
+public record PushReadingProgressRequest(List<ReadingProgressPushRow> progress) {
+}
+
+/** 服务端回写的规范进度行（仅包含成功写入的文章）。 */
+public record PushReadingProgressResponse(List<ReadingProgressRow> progress) {
+}
+
+public record ReadingAnswerItem(Long questionId, String answer) {
+}
+
+public record PushReadingSessionRequest(
+        Long localId,
+        Long articleId,
+        Integer minutes,
+        List<ReadingAnswerItem> answers
+) {
+}
+
+public record PushReadingSessionsRequest(List<PushReadingSessionRequest> sessions) {
+}
+
+public record PushReadingSessionResult(
+        Long localId,
+        ReadingSessionRow session,
+        int total,
+        int correct,
+        double score,
+        String message
+) {
+}
+
+public record PushReadingSessionsResponse(List<PushReadingSessionResult> results) {
+}
 }

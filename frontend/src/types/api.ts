@@ -999,6 +999,14 @@ export interface ExamPaperSummary {
   bestScore: number | null
 }
 
+/** 分页试卷列表；page 从 0 开始。 */
+export interface ExamPaperPage {
+  items: ExamPaperSummary[]
+  total: number
+  page: number
+  size: number
+}
+
 export interface ExamQuestionCard {
   id: number
   questionKey: string

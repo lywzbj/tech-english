@@ -53,6 +53,22 @@ interface TechApi {
     @POST("api/v1/sync/attempts")
     suspend fun pushAttempt(@Body body: PushAttemptRequest): PushAttemptResponse
 
+    /** 上传未提交的练习备份；服务端复用/创建练习 attempt 并保存进度。 */
+    @POST("api/v1/sync/practice")
+    suspend fun pushPractice(@Body body: PushPracticeRequest): PushPracticeResponse
+
+    /** 上传本地阅读笔记（新建/删除），返回服务端规范行。 */
+    @POST("api/v1/sync/reading-notes")
+    suspend fun pushReadingNotes(@Body body: PushReadingNotesRequest): PushReadingNotesResponse
+
+    /** 上传本地阅读进度。 */
+    @POST("api/v1/sync/reading-progress")
+    suspend fun pushReadingProgress(@Body body: PushReadingProgressRequest): PushReadingProgressResponse
+
+    /** 上传离线完成阅读记录，由服务端重算并生成阅读会话。 */
+    @POST("api/v1/sync/reading-sessions")
+    suspend fun pushReadingSessions(@Body body: PushReadingSessionsRequest): PushReadingSessionsResponse
+
     // ---- vocabulary（生词本，需登录） ----
 
     @GET("api/v1/vocabulary")

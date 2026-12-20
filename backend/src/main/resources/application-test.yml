@@ -1,6 +1,6 @@
 spring:
   datasource:
-    url: jdbc:sqlite:${java.io.tmpdir}/tech-english-test-${random.uuid}.db?foreign_keys=on&journal_mode=WAL&busy_timeout=5000
+    url: jdbc:sqlite:${java.io.tmpdir}/tech-english-test-${random.uuid}.db?foreign_keys=on&journal_mode=WAL&busy_timeout=10000
     driver-class-name: org.sqlite.JDBC
     username:
     password:

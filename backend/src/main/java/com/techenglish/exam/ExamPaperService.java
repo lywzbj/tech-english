@@ -9,6 +9,8 @@ import com.techenglish.concept.ConceptNodeType;
 import com.techenglish.question.Question;
 import com.techenglish.question.QuestionRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,6 +54,24 @@ public class ExamPaperService {
     @Transactional(readOnly = true)
     public List<ExamApiDtos.PaperSummary> list(Long userId) {
         List<ExamPaper> papers = paperRepository.findByUserIdAndDeletedOrderByIdDesc(userId, 0);
+        return toSummaries(userId, papers);
+    }
+
+    /** One page of live papers, newest first; size is clamped to 1..100. */
+    @Transactional(readOnly = true)
+    public ExamApiDtos.PaperPageResponse page(Long userId, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Page<ExamPaper> result = paperRepository.findPageByUserIdAndDeletedOrderByIdDesc(
+                userId, 0, PageRequest.of(safePage, safeSize));
+        return new ExamApiDtos.PaperPageResponse(
+                toSummaries(userId, result.getContent()),
+                result.getTotalElements(),
+                safePage,
+                safeSize);
+    }
+
+    private List<ExamApiDtos.PaperSummary> toSummaries(Long userId, List<ExamPaper> papers) {
         if (papers.isEmpty()) {
             return List.of();
         }
@@ -114,13 +134,41 @@ public class ExamPaperService {
     @Transactional
     public void delete(Long userId, Long paperId) {
         ExamPaper paper = requirePaper(userId, paperId);
-        List<ExamPaperQuestion> links = linkRepository.findByExamPaperIdAndDeleted(paperId, 0);
+        softDeletePapers(List.of(paper));
+    }
+
+    /**
+     * Soft-deletes several owned papers and their membership rows in one transaction.
+     * Unknown or already-deleted ids are ignored; the return value is the number deleted.
+     */
+    @Transactional
+    public int deleteBatch(Long userId, List<Long> paperIds) {
+        List<Long> ids = paperIds == null ? List.of() : paperIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            throw ApiException.badRequest("EXAM_IDS_REQUIRED", "请选择要删除的试卷");
+        }
+        List<ExamPaper> papers = paperRepository.findByUserIdAndIdInAndDeleted(userId, ids, 0);
+        if (papers.isEmpty()) {
+            return 0;
+        }
+        softDeletePapers(papers);
+        return papers.size();
+    }
+
+    private void softDeletePapers(List<ExamPaper> papers) {
+        List<Long> ids = papers.stream().map(ExamPaper::getId).toList();
+        List<ExamPaperQuestion> links = linkRepository.findByExamPaperIdInAndDeleted(ids, 0);
         for (ExamPaperQuestion link : links) {
             link.setDeleted(1);
         }
         linkRepository.saveAll(links);
-        paper.setDeleted(1);
-        paperRepository.save(paper);
+        for (ExamPaper paper : papers) {
+            paper.setDeleted(1);
+        }
+        paperRepository.saveAll(papers);
     }
 
     @Transactional(readOnly = true)
