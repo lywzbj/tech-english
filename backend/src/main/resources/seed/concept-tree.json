@@ -29,6 +29,11 @@
                 "name": "名词所有格",
                 "summary": "讲解 's 所有格、of 所有格、双重所有格及两者的选择原则。",
                 "lecture": "concepts/junior/nouns/04.md"
+              },
+              {
+                "name": "可数名词与不可数名词的修饰语",
+                "summary": "系统归纳只修饰可数名词、只修饰不可数名词以及两者皆可的修饰语，掌握 few/a few、little/a little 的区别并避开常见搭配错误。",
+                "lecture": "concepts/junior/nouns/05.md"
               }
             ]
           },

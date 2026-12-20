@@ -49,7 +49,7 @@ class ConceptTreeSeederTest {
 
         assertThat(stages).extracting(ConceptTreeSeedData.NodeSeed::name)
                 .containsExactly("初中语法", "高中语法", "英语四级", "英语六级", "雅思 7 分");
-        assertThat(countNodes(stages)).isEqualTo(210);
+        assertThat(countNodes(stages)).isEqualTo(211);
         assertThat(stages).allSatisfy(stage -> assertThat(stage.directory()).isTrue());
     }
 
@@ -91,6 +91,15 @@ class ConceptTreeSeederTest {
                 child(wordFormation, "代词：疑问代词与疑问副词");
         assertThat(interrogatives.summary()).isNotBlank();
         assertThat(interrogatives.lecture()).isNull();
+
+        ConceptTreeSeedData.NodeSeed nouns =
+                child(wordFormation, "名词：可数性、复数与所有格");
+        ConceptTreeSeedData.NodeSeed nounModifiers =
+                child(nouns, "可数名词与不可数名词的修饰语");
+        assertThat(nounModifiers.summary()).isNotBlank();
+        assertThat(nounModifiers.lecture()).isNotBlank();
+        assertThat(ConceptTreeSeedData.readLecture(nounModifiers.lecture()))
+                .contains("## 1. 先看名词类型，再选修饰语", "many", "much", "a little");
     }
 
     @Test
@@ -192,6 +201,16 @@ class ConceptTreeSeederTest {
         assertThat(firstChapter.getSortOrder()).isEqualTo(10);
         assertThat(firstChapter.getSummary()).isNotBlank();
         assertThat(firstChapter.getContentMd()).startsWith("名词表示人");
+
+        ConceptNode nounModifiers = byName(saved, "可数名词与不可数名词的修饰语");
+        assertThat(nounModifiers.getNodeType()).isEqualTo(ConceptNodeType.KNOWLEDGE);
+        assertThat(nounModifiers.getParentId()).isEqualTo(nouns.getId());
+        assertThat(nounModifiers.getPath())
+                .isEqualTo("/1/" + stage.getId() + "/" + wordFormation.getId() + "/" + nouns.getId() + "/");
+        assertThat(nounModifiers.getDepth()).isEqualTo(4);
+        assertThat(nounModifiers.getSortOrder()).isEqualTo(50);
+        assertThat(nounModifiers.getSummary()).isNotBlank();
+        assertThat(nounModifiers.getContentMd()).startsWith("## 1. 先看名词类型");
 
         ConceptNode sentenceCategory = byName(saved, "句子与从句");
         ConceptNode objectClause = byName(saved, "宾语从句");
