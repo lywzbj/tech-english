@@ -1017,21 +1017,27 @@ export interface ExamQuestionCard {
   sortOrder: number
   material?: string | null
   subQuestions?: ExamSubQuestionView[]
+  wordBank?: string[] | null
 }
 
-/** 复合题小题的展示形态(服务端已剥离答案)。options 为空 = 填空型小题。 */
+/** Which control a composite sub-question uses. */
+export type ExamAnswerMode = 'CHOICE' | 'BANK_CHOICE' | 'FILL' | 'OPEN'
+
+/** 复合题小题的展示形态(服务端已剥离答案)。 */
 export interface ExamSubQuestionView {
   stem: string
   options: string[]
+  answerMode?: ExamAnswerMode | string | null
 }
 
-/** 复合题(CLOZE/READING)小题:一篇材料 + 若干小题。 */
+/** 复合题(CLOZE/READING/DIALOGUE/WORD_FORM)小题:共享材料 + 可选词框。 */
 export interface ExamSubQuestionDraft {
   stem: string
   options: string[]
   answer: string
   explanation: string
   score: number
+  answerMode?: ExamAnswerMode | string | null
 }
 
 export type ExamMode = 'PRACTICE' | 'EXAM'
@@ -1088,6 +1094,8 @@ export interface ExamQuestionContent {
   material?: string
   /** 复合题：小题列表(含答案与分值)，小节总分 = Σ小题分。 */
   subQuestions?: ExamSubQuestionDraft[]
+  /** 复合题：补全对话的句框 / 方框选词的单词框。 */
+  wordBank?: string[]
 }
 
 /** 一道 AI 解析出的草稿题（审核页可编辑，确认后入库）。 */
@@ -1137,6 +1145,7 @@ export interface ExamStartQuestion {
   score: number
   material?: string | null
   subQuestions?: ExamSubQuestionView[]
+  wordBank?: string[] | null
 }
 
 export interface ExamStartResponse {
@@ -1176,6 +1185,7 @@ export interface ExamResultItem {
   judgedBy: string
   material?: string | null
   subResults?: ExamSubResult[]
+  wordBank?: string[] | null
 }
 
 /** 复合题逐小题判分明细。 */
@@ -1188,6 +1198,9 @@ export interface ExamSubResult {
   score: number
   maxScore: number
   explanation: string
+  answerMode?: ExamAnswerMode | string | null
+  judgedBy?: string | null
+  feedback?: string | null
 }
 
 export interface ExamSubmitResponse {

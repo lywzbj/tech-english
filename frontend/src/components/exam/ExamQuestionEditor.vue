@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { isCompositeType } from '@/utils/exam'
 import {
   newSubQuestion,
   normalizeQuestionForType,
+  normalizeSubQuestionForType,
   syncCompositeScore,
 } from '@/utils/examQuestion'
-import type { ExamQuestionContent, ExamSubQuestionDraft } from '@/types/api'
+import type { ExamAnswerMode, ExamQuestionContent, ExamSubQuestionDraft } from '@/types/api'
 
 const props = withDefaults(
   defineProps<{
@@ -33,15 +35,49 @@ const typeOptions = [
   { value: 'WRITING', label: '写作题' },
   { value: 'CLOZE', label: '完形填空' },
   { value: 'READING', label: '阅读理解' },
+  { value: 'DIALOGUE', label: '补全对话' },
+  { value: 'WORD_FORM', label: '方框选词填空' },
 ]
+
+const subModeOptions: Record<string, Array<{ value: ExamAnswerMode; label: string }>> = {
+  CLOZE: [
+    { value: 'CHOICE', label: '选择' },
+    { value: 'FILL', label: '填空' },
+  ],
+  READING: [
+    { value: 'CHOICE', label: '选择' },
+    { value: 'FILL', label: '填空' },
+    { value: 'OPEN', label: '开放回答（AI 判分）' },
+  ],
+  DIALOGUE: [
+    { value: 'BANK_CHOICE', label: '句框选择' },
+    { value: 'FILL', label: '直接填空' },
+  ],
+  WORD_FORM: [{ value: 'FILL', label: '填空' }],
+}
 
 function subsOf(item: ExamQuestionContent): ExamSubQuestionDraft[] {
   if (!item.subQuestions) item.subQuestions = []
   return item.subQuestions
 }
 
+function bankOf(item: ExamQuestionContent): string[] {
+  if (!item.wordBank) item.wordBank = []
+  return item.wordBank
+}
+
+function materialPlaceholder(type: string): string {
+  if (type === 'DIALOGUE') return '对话原文（挖空处写 ___1___）'
+  if (type === 'WORD_FORM') return '短文原文（挖空处写 ___1___）'
+  return '共享材料（完形短文 / 阅读文章原文）'
+}
+
 function addSubQuestion(item: ExamQuestionContent) {
-  subsOf(item).push(newSubQuestion())
+  const mode: ExamAnswerMode = item.type === 'DIALOGUE'
+    ? (bankOf(item).some((word) => word.trim()) ? 'BANK_CHOICE' : 'FILL')
+    : 'FILL'
+  subsOf(item).push(newSubQuestion(mode))
+  normalizeSubQuestionForType(item, subsOf(item)[subsOf(item).length - 1])
   syncCompositeScore(item)
 }
 
@@ -50,15 +86,8 @@ function removeSubQuestion(item: ExamQuestionContent, index: number) {
   syncCompositeScore(item)
 }
 
-function makeSubChoice(item: ExamQuestionContent, index: number) {
-  const sub = subsOf(item)[index]
-  sub.options = ['', '', '', '']
-  sub.answer = ''
-}
-
-function makeSubBlank(item: ExamQuestionContent, index: number) {
-  const sub = subsOf(item)[index]
-  sub.options = []
+function onSubModeChange(item: ExamQuestionContent, sub: ExamSubQuestionDraft) {
+  normalizeSubQuestionForType(item, sub)
   sub.answer = ''
 }
 
@@ -70,6 +99,20 @@ function removeSubOption(item: ExamQuestionContent, index: number, optionIndex: 
   const sub = subsOf(item)[index]
   const [removed] = sub.options.splice(optionIndex, 1)
   if (removed && sub.answer === removed) sub.answer = ''
+}
+
+function addBankItem(item: ExamQuestionContent) {
+  bankOf(item).push('')
+}
+
+function removeBankItem(item: ExamQuestionContent, index: number) {
+  const bank = bankOf(item)
+  const [removed] = bank.splice(index, 1)
+  if (removed) {
+    for (const sub of subsOf(item)) {
+      if (sub.answerMode === 'BANK_CHOICE' && sub.answer === removed) sub.answer = ''
+    }
+  }
 }
 
 function onTypeChange(item: ExamQuestionContent) {
@@ -84,6 +127,10 @@ function removeOption(item: ExamQuestionContent, index: number) {
   const [removed] = item.options.splice(index, 1)
   if (removed && item.answer === removed) item.answer = ''
 }
+
+onMounted(() => {
+  if (isCompositeType(props.item.type)) normalizeQuestionForType(props.item)
+})
 </script>
 
 <template>
@@ -130,13 +177,38 @@ function removeOption(item: ExamQuestionContent, index: number) {
         v-model="item.material"
         type="textarea"
         :autosize="{ minRows: 4, maxRows: 16 }"
-        placeholder="共享材料（完形短文 / 阅读文章原文）"
+        :placeholder="materialPlaceholder(item.type)"
       />
+
+      <template v-if="item.type === 'DIALOGUE' || item.type === 'WORD_FORM'">
+        <div class="bank-head">
+          <span class="bank-title">{{ item.type === 'DIALOGUE' ? '句框（备选句子）' : '方框（所给单词）' }}</span>
+          <el-button size="small" plain @click="addBankItem(item)">+ 添加一项</el-button>
+        </div>
+        <div class="bank-list">
+          <div v-for="(_entry, bankIndex) in bankOf(item)" :key="bankIndex" class="option-row">
+            <el-input
+              v-model="item.wordBank![bankIndex]"
+              :placeholder="item.type === 'DIALOGUE' ? '备选句子（不要写 A. 前缀）' : '原形单词'"
+            />
+            <el-button
+              text
+              type="danger"
+              :icon="Delete"
+              @click="removeBankItem(item, bankIndex)"
+            />
+          </div>
+        </div>
+      </template>
+
       <div class="sub-edit-list">
         <div v-for="(sub, subIndex) in item.subQuestions || []" :key="subIndex" class="sub-edit">
           <div class="sub-edit-head">
             <span class="sub-edit-index">小题 {{ subIndex + 1 }}</span>
-            <el-input v-model="sub.stem" placeholder="小题干（完形可只填题号，如 41）" />
+            <el-input
+              v-model="sub.stem"
+              :placeholder="item.type === 'READING' ? '小题问题' : '空号或简短标签（如 1 / 41）'"
+            />
             <el-input-number
               v-model="sub.score"
               :min="0.5"
@@ -154,7 +226,24 @@ function removeOption(item: ExamQuestionContent, index: number) {
               @click="removeSubQuestion(item, subIndex)"
             />
           </div>
-          <template v-if="sub.options.length">
+
+          <div v-if="item.type === 'WORD_FORM'" class="sub-mode-fixed">填空：学生填写方框单词的适当形式</div>
+          <el-select
+            v-else
+            v-model="sub.answerMode"
+            class="full-width mode-select"
+            placeholder="作答方式"
+            @change="onSubModeChange(item, sub)"
+          >
+            <el-option
+              v-for="mode in subModeOptions[item.type] || []"
+              :key="mode.value"
+              :label="mode.label"
+              :value="mode.value"
+            />
+          </el-select>
+
+          <template v-if="sub.answerMode === 'CHOICE'">
             <div v-for="(_option, optionIndex) in sub.options" :key="optionIndex" class="option-row">
               <el-input v-model="sub.options[optionIndex]" placeholder="选项内容" />
               <el-button
@@ -165,10 +254,7 @@ function removeOption(item: ExamQuestionContent, index: number) {
                 @click="removeSubOption(item, subIndex, optionIndex)"
               />
             </div>
-            <div class="sub-edit-actions">
-              <el-button size="small" plain @click="addSubOption(item, subIndex)">+ 添加选项</el-button>
-              <el-button size="small" text @click="makeSubBlank(item, subIndex)">改为填空</el-button>
-            </div>
+            <el-button size="small" plain @click="addSubOption(item, subIndex)">+ 添加选项</el-button>
             <el-select v-model="sub.answer" placeholder="选择正确答案" class="full-width answer-select">
               <el-option
                 v-for="option in sub.options.filter((o) => o.trim())"
@@ -178,15 +264,36 @@ function removeOption(item: ExamQuestionContent, index: number) {
               />
             </el-select>
           </template>
+
+          <template v-else-if="sub.answerMode === 'BANK_CHOICE'">
+            <el-select v-model="sub.answer" placeholder="从上方句框中选择正确答案" class="full-width answer-select">
+              <el-option
+                v-for="option in (item.wordBank || []).filter((o) => o.trim())"
+                :key="option"
+                :label="option"
+                :value="option"
+              />
+            </el-select>
+          </template>
+
+          <template v-else-if="sub.answerMode === 'OPEN'">
+            <el-input
+              v-model="sub.answer"
+              type="textarea"
+              :autosize="{ minRows: 2, maxRows: 5 }"
+              placeholder="参考答案（一句完整的话；AI 判分会接受同义表达）"
+            />
+          </template>
+
           <template v-else>
             <el-input
               v-model="sub.answer"
-              placeholder="填空答案；多个可接受答案用 ~ 分隔，如 arrived~had arrived"
+              :placeholder="item.type === 'WORD_FORM'
+                ? '变形后的答案；多个可接受形式用 ~ 分隔'
+                : '填空答案；多个可接受答案用 ~ 分隔，如 arrived~had arrived'"
             />
-            <div class="sub-edit-actions">
-              <el-button size="small" plain @click="makeSubChoice(item, subIndex)">改为选择</el-button>
-            </div>
           </template>
+
           <el-input
             v-model="sub.explanation"
             type="textarea"
@@ -311,6 +418,23 @@ function removeOption(item: ExamQuestionContent, index: number) {
   line-height: 1.7;
 }
 
+.bank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bank-title {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.bank-list {
+  display: grid;
+  gap: 8px;
+}
+
 .sub-edit-list {
   display: grid;
   gap: 12px;
@@ -338,9 +462,9 @@ function removeOption(item: ExamQuestionContent, index: number) {
   font-size: 10px;
 }
 
-.sub-edit-actions {
-  display: flex;
-  gap: 8px;
+.sub-mode-fixed {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 @media (max-width: 720px) {

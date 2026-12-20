@@ -67,9 +67,10 @@ class PromptRegistryTest {
             assertThat(registry.versionLabel(purpose))
                     .as("version label of " + purpose)
                     .isEqualTo(purpose + "-v"
-                            + (java.util.List.of("concept-exercise-gen", "exam-import").contains(purpose) ? "3"
-                            : java.util.List.of("explain", "question-gen", "exercise-gen", "note-explain")
-                                    .contains(purpose) ? "2" : "1"));
+                            + (java.util.List.of("exam-import").contains(purpose) ? "4"
+                            : java.util.List.of("concept-exercise-gen").contains(purpose) ? "3"
+                            : java.util.List.of("explain", "question-gen", "exercise-gen", "note-explain",
+                                    "exam-grade").contains(purpose) ? "2" : "1"));
             assertThat(registry.render(purpose, allVars))
                     .as("rendered user prompt of " + purpose)
                     .doesNotContain("{{");

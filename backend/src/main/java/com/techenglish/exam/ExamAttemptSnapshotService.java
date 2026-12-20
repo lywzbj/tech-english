@@ -109,6 +109,7 @@ public class ExamAttemptSnapshotService {
         question.setAnswer(snapshot.answer() == null ? "" : snapshot.answer());
         question.setExplanation(snapshot.explanation());
         question.setMaterial(snapshot.material());
+        question.setWordBankJson(writeJson(snapshot.wordBank() == null ? List.of() : snapshot.wordBank()));
         question.setSubQuestionsJson(writeJson(snapshot.subQuestions() == null ? List.of() : snapshot.subQuestions()));
         return question;
     }
@@ -139,7 +140,8 @@ public class ExamAttemptSnapshotService {
                 question.getExplanation(),
                 question.getMaterial(),
                 readSubQuestions(question.getSubQuestionsJson()),
-                maxScore);
+                maxScore,
+                readOptions(question.getWordBankJson()));
     }
 
     private List<String> readOptions(String json) {

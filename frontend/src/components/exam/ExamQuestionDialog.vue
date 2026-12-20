@@ -38,6 +38,7 @@ function blankQuestion(): ExamQuestionContent {
     score: 2,
     material: '',
     subQuestions: [],
+    wordBank: [],
   }
 }
 
@@ -54,6 +55,7 @@ function normalizeEditable(value: ExamQuestionContent): ExamQuestionContent {
       ...sub,
       options: [...(sub.options ?? [])],
     })),
+    wordBank: [...(value.wordBank ?? [])],
   }
 }
 
@@ -102,6 +104,7 @@ async function save() {
         ...sub,
         options: [...sub.options],
       })),
+      wordBank: [...(item.value.wordBank ?? [])],
     }
     let paper: ExamPaperDetail
     if (props.questionId == null) {

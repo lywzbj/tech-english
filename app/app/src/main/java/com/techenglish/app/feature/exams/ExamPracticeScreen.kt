@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -27,7 +29,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -439,6 +443,31 @@ private fun QuestionCard(
                         }
                     }
                 }
+                val bank = ExamGrader.parseOptions(question.wordBankJson)
+                if (bank.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    TechCard(background = Tech.colors.greenSoft) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(
+                                if (question.type == "DIALOGUE") "备选句子" else "方框",
+                                style = TechTypography.eyebrow,
+                                color = Tech.colors.green,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            bank.forEachIndexed { bankIndex, entry ->
+                                Text(
+                                    if (question.type == "DIALOGUE") {
+                                        "${String.format("%c", 'A'.code + bankIndex)}. $entry"
+                                    } else {
+                                        entry
+                                    },
+                                    style = TechTypography.question.copy(lineHeight = 22.sp),
+                                    color = Tech.colors.ink,
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 CompositeSubs(question, answer, disabled = skipped, onAnswer = onAnswer)
             } else if (ExamGrader.isChoice(question.type)) {
@@ -504,9 +533,16 @@ private fun CompositeSubs(
     onAnswer: (String) -> Unit,
 ) {
     val subs = ExamGrader.parseSubQuestions(question.subQuestionsJson)
+    val bank = ExamGrader.parseOptions(question.wordBankJson)
     val current = ExamGrader.decodeCompositeAnswers(answer, subs.size)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         subs.forEachIndexed { subIndex, sub ->
+            val mode = ExamGrader.resolveMode(question.type, sub, bank)
+            fun set(value: String) {
+                val updated = current.toMutableList()
+                updated[subIndex] = value
+                onAnswer(ExamGrader.encodeCompositeAnswers(updated))
+            }
             TechCard(background = Tech.colors.surface2) {
                 Column(Modifier.padding(14.dp)) {
                     Text(
@@ -514,7 +550,7 @@ private fun CompositeSubs(
                         style = TechTypography.question,
                         color = Tech.colors.ink,
                     )
-                    if (sub.options.isNotEmpty()) {
+                    if (mode == "CHOICE") {
                         Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             sub.options.forEach { option ->
@@ -522,26 +558,32 @@ private fun CompositeSubs(
                                     option = option,
                                     selected = current[subIndex] == option,
                                     enabled = !disabled,
-                                    onClick = {
-                                        val updated = current.toMutableList()
-                                        updated[subIndex] = if (updated[subIndex] == option) "" else option
-                                        onAnswer(ExamGrader.encodeCompositeAnswers(updated))
-                                    },
+                                    onClick = { set(if (current[subIndex] == option) "" else option) },
                                 )
                             }
                         }
+                    } else if (mode == "BANK_CHOICE") {
+                        Spacer(Modifier.height(8.dp))
+                        BankChoiceField(
+                            value = current[subIndex],
+                            bank = bank,
+                            enabled = !disabled,
+                            onSelect = { set(it) },
+                        )
                     } else {
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = current[subIndex],
-                            onValueChange = {
-                                val updated = current.toMutableList()
-                                updated[subIndex] = it
-                                onAnswer(ExamGrader.encodeCompositeAnswers(updated))
-                            },
+                            onValueChange = { set(it) },
                             enabled = !disabled,
-                            singleLine = true,
-                            placeholder = { Text("填入空格的内容…", color = Tech.colors.faint) },
+                            singleLine = mode != "OPEN",
+                            minLines = if (mode == "OPEN") 2 else 1,
+                            placeholder = {
+                                Text(
+                                    if (mode == "OPEN") "用完整句子回答问题…" else "填入空格的内容…",
+                                    color = Tech.colors.faint,
+                                )
+                            },
                             shape = TechShapes.sm,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = Tech.colors.greenLine,
@@ -554,6 +596,45 @@ private fun CompositeSubs(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BankChoiceField(
+    value: String,
+    bank: List<String>,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Tech.colors.surface, TechShapes.sm)
+                .border(1.dp, if (value.isBlank()) Tech.colors.line else Tech.colors.green, TechShapes.sm)
+                .then(if (enabled) Modifier.clickable { expanded = true } else Modifier)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+        ) {
+            Text(
+                value.ifBlank { "从方框中选择…" },
+                style = TechTypography.question,
+                color = if (value.isBlank()) Tech.colors.faint else Tech.colors.ink,
+                modifier = Modifier.weight(1f),
+            )
+            Text("▾", color = Tech.colors.muted)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            bank.forEachIndexed { index, entry ->
+                DropdownMenuItem(
+                    text = { Text("${String.format("%c", 'A'.code + index)}. $entry") },
+                    onClick = {
+                        expanded = false
+                        onSelect(entry)
+                    },
+                )
             }
         }
     }
@@ -661,6 +742,8 @@ internal fun typeLabel(type: String): String = when (type) {
     "WRITING" -> "写作"
     "CLOZE" -> "完形"
     "READING" -> "阅读"
+    "DIALOGUE" -> "补全对话"
+    "WORD_FORM" -> "方框选词"
     "TRANSFORM" -> "改写"
     "TRANSLATE" -> "翻译"
     "PRODUCE" -> "造句"

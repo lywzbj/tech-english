@@ -12,9 +12,10 @@ import java.util.Set;
  * <p>The exam-paper importer additionally emits {@code FILL_BLANK} (one blank per
  * question, compared locally against {@code ~}-separated accepted answers),
  * {@code WRITING} (graded by AI on the question's score scale), and the composite
- * types {@code CLOZE}/{@code READING} — one shared passage ({@link
- * Question#getMaterial()}) plus sub-questions in {@link
- * Question#getSubQuestionsJson()}, each scored partially and summed.
+ * types {@code CLOZE}/{@code READING}/{@code DIALOGUE}/{@code WORD_FORM} — one
+ * shared passage or dialogue ({@link Question#getMaterial()}), an optional
+ * shared word bank, and sub-questions in {@link Question#getSubQuestionsJson()},
+ * each scored partially and summed.
  */
 public enum QuestionType {
     MCQ,
@@ -27,10 +28,12 @@ public enum QuestionType {
     FILL_BLANK,
     WRITING,
     CLOZE,
-    READING;
+    READING,
+    DIALOGUE,
+    WORD_FORM;
 
     /** 复合题：一篇材料 + 多个小题，逐小题判分后求和。 */
-    public static final Set<String> COMPOSITE = Set.of("CLOZE", "READING");
+    public static final Set<String> COMPOSITE = Set.of("CLOZE", "READING", "DIALOGUE", "WORD_FORM");
 
     public static boolean isComposite(String type) {
         return type != null && COMPOSITE.contains(type.trim().toUpperCase(Locale.ROOT));

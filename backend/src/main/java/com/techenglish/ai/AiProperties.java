@@ -54,8 +54,8 @@ public class AiProperties {
             Map.entry("note-explain", "v2"),     // 阅读笔记结构化解释(结构/短语/搭配/语法/易错点)
             Map.entry("vocab-judge", "v1"),      // 读后结算:猜词判定
             Map.entry("vocab-scan", "v1"),       // 读后结算:漏网高价值词扫描
-            Map.entry("exam-import", "v3"),      // 试卷 Word 导入:文本抽题
-            Map.entry("exam-grade", "v1"),       // 试卷主观题 AI 评分
+            Map.entry("exam-import", "v4"),      // 试卷 Word 导入:文本抽题
+            Map.entry("exam-grade", "v2"),       // 试卷主观题/开放小题 AI 评分
             Map.entry("concept-exercise-gen", "v3"))); // 概念知识习题出题(选择/判断/造句/改写/完形/阅读)
 
     public boolean remote() {

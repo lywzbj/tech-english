@@ -85,14 +85,16 @@ public final class ExamApiDtos {
             BigDecimal score,
             Integer sortOrder,
             String material,
-            List<SubQuestionView> subQuestions
+            List<SubQuestionView> subQuestions,
+            List<String> wordBank
     ) {
     }
 
     /** Sub-question of a composite item as served for display — answers stripped. */
     public record SubQuestionView(
             String stem,
-            List<String> options
+            List<String> options,
+            String answerMode
     ) {
     }
 
@@ -165,8 +167,9 @@ public final class ExamApiDtos {
      * validation problems for the review page; on save the server re-checks and
      * rejects hard errors.
      *
-     * <p>For composite types (CLOZE / READING) the passage rides in
-     * {@code material}, the numbered sub-questions in {@code subQuestions}, and
+     * <p>For composite types (CLOZE / READING / DIALOGUE / WORD_FORM) the passage
+     * rides in {@code material}, an optional shared sentence/word box in
+     * {@code wordBank}, the numbered sub-questions in {@code subQuestions}, and
      * {@code options}/{@code answer} stay empty — per-type presence rules are
      * enforced in {@code ExamQuestionContent.validate} (not by bean validation)
      * so the review page keeps seeing warnings instead of a flat 400.
@@ -181,23 +184,36 @@ public final class ExamApiDtos {
             @NotNull @DecimalMin("0.5") @DecimalMax("100") BigDecimal score,
             List<String> warnings,
             String material,
-            List<SubQuestion> subQuestions
+            List<SubQuestion> subQuestions,
+            List<String> wordBank
     ) {
+        public DraftItem(Integer tempId, String type, String prompt, List<String> options,
+                         String answer, String explanation, BigDecimal score,
+                         List<String> warnings, String material,
+                         List<SubQuestion> subQuestions) {
+            this(tempId, type, prompt, options, answer, explanation, score,
+                    warnings, material, subQuestions, null);
+        }
     }
 
     /**
      * One sub-question of a composite draft item; mirrors the stored
-     * {@code question.sub_questions_json} shape. Empty {@code options} means a
-     * typed fill-in whose accepted answers are {@code ~}-joined in
-     * {@code answer}.
+     * {@code question.sub_questions_json} shape. {@code answerMode} is
+     * CHOICE / BANK_CHOICE / FILL / OPEN; null on legacy data infers the old
+     * options-or-fill shape.
      */
     public record SubQuestion(
             String stem,
             List<String> options,
             String answer,
             String explanation,
-            BigDecimal score
+            BigDecimal score,
+            String answerMode
     ) {
+        public SubQuestion(String stem, List<String> options, String answer,
+                           String explanation, BigDecimal score) {
+            this(stem, options, answer, explanation, score, null);
+        }
     }
 
     public record SaveQuestionsRequest(
@@ -221,7 +237,8 @@ public final class ExamApiDtos {
             String explanation,
             BigDecimal score,
             String material,
-            List<SubQuestion> subQuestions
+            List<SubQuestion> subQuestions,
+            List<String> wordBank
     ) {
     }
 
@@ -234,8 +251,15 @@ public final class ExamApiDtos {
             String explanation,
             @NotNull @DecimalMin("0.5") @DecimalMax("100") BigDecimal score,
             String material,
-            List<SubQuestion> subQuestions
+            List<SubQuestion> subQuestions,
+            List<String> wordBank
     ) {
+        public QuestionUpdateRequest(String type, String prompt, List<String> options,
+                                     String answer, String explanation, BigDecimal score,
+                                     String material, List<SubQuestion> subQuestions) {
+            this(type, prompt, options, answer, explanation, score, material,
+                    subQuestions, null);
+        }
     }
 
     /** Everything the practice page needs: identity, mode, timing, answer-free paper. */
@@ -271,7 +295,8 @@ public final class ExamApiDtos {
             List<String> options,
             BigDecimal score,
             String material,
-            List<SubQuestionView> subQuestions
+            List<SubQuestionView> subQuestions,
+            List<String> wordBank
     ) {
     }
 
@@ -327,7 +352,8 @@ public final class ExamApiDtos {
             String explanation,
             String judgedBy,
             String material,
-            List<SubResult> subResults
+            List<SubResult> subResults,
+            List<String> wordBank
     ) {
     }
 
@@ -340,8 +366,17 @@ public final class ExamApiDtos {
             boolean correct,
             BigDecimal score,
             BigDecimal maxScore,
-            String explanation
+            String explanation,
+            String answerMode,
+            String judgedBy,
+            String feedback
     ) {
+        public SubResult(String stem, List<String> options, String yourAnswer,
+                         String correctAnswer, boolean correct, BigDecimal score,
+                         BigDecimal maxScore, String explanation) {
+            this(stem, options, yourAnswer, correctAnswer, correct, score,
+                    maxScore, explanation, null, null, null);
+        }
     }
 
     /** Static tag dictionary for the create/edit dropdown. */

@@ -14,6 +14,14 @@ public record ExamQuestionSnapshot(
         String explanation,
         String material,
         List<ExamApiDtos.SubQuestion> subQuestions,
-        BigDecimal maxScore
+        BigDecimal maxScore,
+        List<String> wordBank
 ) {
+    public ExamQuestionSnapshot(Long questionId, String questionKey, String type, String prompt,
+                                List<String> options, String answer, String explanation,
+                                String material, List<ExamApiDtos.SubQuestion> subQuestions,
+                                BigDecimal maxScore) {
+        this(questionId, questionKey, type, prompt, options, answer, explanation,
+                material, subQuestions, maxScore, null);
+    }
 }

@@ -88,6 +88,69 @@ class ExamGraderTest {
     }
 
     @Test
+    fun dialogueBankChoiceAndWordFormGradeLocally() {
+        val dialogueSubs = """
+            [{"stem":"1","answerMode":"BANK_CHOICE","options":[],"answer":"How are you?","score":1}]
+        """.trimIndent()
+        val dialogue = ExamGrader.grade(
+            "DIALOGUE", "[]", "", ExamGrader.encodeCompositeAnswers(listOf("How are you?")), 1.0,
+            dialogueSubs, wordBankJson = """["How are you?","Bye."]""",
+        )
+        assertTrue(dialogue.correct!!)
+        assertEquals(1.0, dialogue.score, 1e-9)
+        assertEquals("BANK_CHOICE", dialogue.subResults[0].answerMode)
+
+        val wordSubs = """
+            [{"stem":"1","answerMode":"FILL","options":[],"answer":"best~the best","score":2}]
+        """.trimIndent()
+        val wordForm = ExamGrader.grade(
+            "WORD_FORM", "[]", "", ExamGrader.encodeCompositeAnswers(listOf("the best")), 2.0,
+            wordSubs, wordBankJson = """["good","care"]""",
+        )
+        assertTrue(wordForm.correct!!)
+        assertEquals(2.0, wordForm.score, 1e-9)
+    }
+
+    @Test
+    fun openReadingSubquestionIsPendingWhileObjectivePartStillScores() {
+        val subs = """
+            [{"stem":"Q1","answerMode":"CHOICE","options":["a","b"],"answer":"a","score":2},
+             {"stem":"Why?","answerMode":"OPEN","options":[],"answer":"Because ...","score":2}]
+        """.trimIndent()
+        val graded = ExamGrader.grade(
+            "READING", "[]", "",
+            ExamGrader.encodeCompositeAnswers(listOf("a", "My sentence.")), 4.0, subs,
+        )
+        assertTrue(graded.pending)
+        assertEquals(2.0, graded.score, 1e-9)
+        assertNull(graded.correct)
+        assertTrue(graded.subResults[0].correct)
+        assertTrue(graded.subResults[1].pending)
+        assertFalse(graded.subResults[1].correct)
+
+        val restored = ExamGrader.decodeBreakdown(
+            "READING", null, subs,
+            ExamGrader.encodeCompositeAnswers(listOf("a", "My sentence.")),
+            ExamGrader.encodeBreakdown(graded),
+        )
+        assertEquals(2, restored.size)
+        assertTrue(restored[1].pending)
+        assertEquals("OPEN", restored[1].answerMode)
+    }
+
+    @Test
+    fun blankOpenSubquestionScoresZeroWithoutPending() {
+        val subs = """
+            [{"stem":"Why?","answerMode":"OPEN","options":[],"answer":"Because ...","score":2}]
+        """.trimIndent()
+        val graded = ExamGrader.grade("READING", "[]", "", "", 2.0, subs)
+        assertFalse(graded.pending)
+        assertFalse(graded.correct!!)
+        assertTrue(graded.feedback.contains("答对 0/1"))
+        assertTrue(graded.subResults[0].feedback!!.contains("未作答"))
+    }
+
+    @Test
     fun malformedCompositeAnswerFallsBackToFirstSubQuestion() {
         val subs = """
             [{"stem":"41","options":["when","that"],"answer":"when","score":1},

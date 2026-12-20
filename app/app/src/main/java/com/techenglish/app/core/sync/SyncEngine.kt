@@ -274,7 +274,7 @@ class SyncEngine(
             QuestionEntity(
                 it.id, it.questionKey, it.domain, it.type, it.prompt,
                 it.optionsJson ?: "[]", it.answer ?: "", it.explanation, it.material,
-                it.subQuestionsJson, it.sortOrder, it.updatedAt ?: "",
+                it.subQuestionsJson, it.wordBankJson, it.sortOrder, it.updatedAt ?: "",
             )
         })
 
@@ -988,10 +988,17 @@ class SyncEngine(
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `question` ADD COLUMN `wordBankJson` TEXT")
+            }
+        }
+
         fun database(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "app.db")
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+                    MIGRATION_6_7,
                 )
                 .fallbackToDestructiveMigrationOnDowngrade()
                 .build()

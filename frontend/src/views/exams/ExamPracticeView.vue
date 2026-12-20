@@ -434,8 +434,10 @@ onBeforeUnmount(() => {
           <QuestionComposite
             v-if="isCompositeType(currentQuestion.type)"
             :index="focusIndex + 1"
+            :type="currentQuestion.type"
             :prompt="currentQuestion.prompt"
             :material="currentQuestion.material || ''"
+            :word-bank="currentQuestion.wordBank || []"
             :sub-questions="currentQuestion.subQuestions || []"
             v-model="answers[currentQuestion.id]"
             :disabled="currentSkipped"

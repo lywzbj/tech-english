@@ -43,6 +43,15 @@ class ExamExcelImportServiceTest {
             assertThat(rowValues(subs.getRow(0))).containsExactlyElementsOf(
                     ExamExcelImportService.SUB_HEADERS);
             assertThat(subs.getLastRowNum()).isZero();
+
+            Sheet guide = workbook.getSheet("填写说明");
+            List<String> guideText = new ArrayList<>();
+            for (int r = 0; r <= guide.getLastRowNum(); r++) {
+                guideText.addAll(rowValues(guide.getRow(r)));
+            }
+            assertThat(String.join("\n", guideText))
+                    .contains("DIALOGUE", "WORD_FORM", "词框", "作答方式",
+                            "BANK_CHOICE", "OPEN");
         }
     }
 
@@ -133,7 +142,7 @@ class ExamExcelImportServiceTest {
         byte[] bytes = workbookBytes(wb -> {
             Sheet questions = wb.getSheet("题目");
             questions.getRow(0).getCell(2).setCellValue("题目内容");
-            questions.getRow(0).createCell(11).setCellValue("备注");
+            questions.getRow(0).createCell(12).setCellValue("备注");
             wb.removeSheetAt(wb.getSheetIndex("小题"));
         });
 
@@ -148,7 +157,7 @@ class ExamExcelImportServiceTest {
         });
         assertThat(result.errors()).anySatisfy(error -> {
             assertThat(error.sheet()).isEqualTo("题目");
-            assertThat(error.column()).isEqualTo("L");
+            assertThat(error.column()).isEqualTo("M");
             assertThat(error.message()).contains("多余列");
         });
         assertThat(result.errors()).anySatisfy(error -> {
@@ -206,6 +215,141 @@ class ExamExcelImportServiceTest {
         assertThat(errors).anySatisfy(error -> assertCell(error, "小题", 2, "H", "小题缺少答案"));
         assertThat(errors).anySatisfy(error -> assertCell(error, "小题", 2, "J", "分值必须是数字"));
         assertThat(errors).anySatisfy(error -> assertCell(error, "小题", 3, "A", "不能填写小题"));
+    }
+
+    @Test
+    void parsesDialogueWordFormAndMixedReadingModes() throws Exception {
+        byte[] bytes = workbookBytes(wb -> {
+            Sheet questions = wb.getSheet("题目");
+            setRow(questions, 1, "10", "补全对话", "根据对话内容，从词框中选择最佳选项补全对话。",
+                    "", "", "", "", "", "", "", "A: Hello, Tom. How are you?\nB: ___76___",
+                    "A. I'm fine, thanks. | B. Thank you. | C. You're welcome.");
+            setRow(questions, 2, "11", "方框选词", "用方框中所给单词的适当形式填空。",
+                    "", "", "", "", "", "", "", "My sister is ___61___ (she).",
+                    "her，eight，meet，China，he");
+            setRow(questions, 3, "12", "READING", "阅读短文，完成各题。",
+                    "", "", "", "", "", "", "", "Task reading passage.", "");
+
+            Sheet subs = wb.getSheet("小题");
+            setRow(subs, 1, "10", "1", "76", "", "", "", "", "A", "", "1", "");
+            setRow(subs, 2, "10", "2", "77", "", "", "", "", "Thank you.", "", "1", "框选");
+            setRow(subs, 3, "10", "3", "78", "", "", "", "", "C", "", "1", "BANK_CHOICE");
+            setRow(subs, 4, "10", "4", "79", "", "", "", "", "You're welcome.", "", "1", "");
+            setRow(subs, 5, "10", "5", "80", "", "", "", "", "I'm fine, thanks.", "", "1", "bank_choice");
+            setRow(subs, 6, "11", "1", "61", "", "", "", "", "hers", "", "1", "");
+            setRow(subs, 7, "11", "2", "62", "", "", "", "", "eighth", "", "1", "填空");
+            setRow(subs, 8, "11", "3", "63", "", "", "", "", "to meet", "", "1", "fill");
+            setRow(subs, 9, "11", "4", "64", "", "", "", "", "Chinese", "", "1", "");
+            setRow(subs, 10, "11", "5", "65", "", "", "", "", "his", "", "1", "");
+            setRow(subs, 11, "12", "1", "26. Where did the writer go?",
+                    "", "", "", "", "He went to the zoo.", "", "2", "开放");
+            setRow(subs, 12, "12", "2", "27. Why was he happy?",
+                    "", "", "", "", "Because he saw many animals.", "", "2", "OPEN");
+            setRow(subs, 13, "12", "3", "29",
+                    "", "", "", "", "went~gone", "", "1", "");
+            setRow(subs, 14, "12", "4", "30",
+                    "Math", "English", "", "", "Math", "", "1", "");
+        });
+
+        ExamExcelImportService.ParseResult result = parse(bytes);
+
+        assertThat(result.errors()).isEmpty();
+        ExamApiDtos.ImportDraft draft = result.draft();
+        assertThat(draft).isNotNull();
+        assertThat(draft.promptVersion()).isEqualTo("excel-v2");
+        assertThat(draft.questions()).hasSize(3);
+
+        ExamApiDtos.DraftItem dialogue = draft.questions().get(0);
+        assertThat(dialogue.type()).isEqualTo("DIALOGUE");
+        assertThat(dialogue.wordBank()).containsExactly(
+                "I'm fine, thanks.", "Thank you.", "You're welcome.");
+        assertThat(dialogue.score()).isEqualByComparingTo("5");
+        assertThat(dialogue.subQuestions()).hasSize(5);
+        assertThat(dialogue.subQuestions()).allSatisfy(sub -> {
+            assertThat(sub.answerMode()).isEqualTo("BANK_CHOICE");
+            assertThat(sub.options()).isEmpty();
+        });
+        assertThat(dialogue.subQuestions().get(0).answer()).isEqualTo("I'm fine, thanks.");
+        assertThat(dialogue.subQuestions().get(1).answer()).isEqualTo("Thank you.");
+        assertThat(dialogue.subQuestions().get(2).answer()).isEqualTo("You're welcome.");
+
+        ExamApiDtos.DraftItem wordForm = draft.questions().get(1);
+        assertThat(wordForm.type()).isEqualTo("WORD_FORM");
+        assertThat(wordForm.wordBank()).containsExactly("her", "eight", "meet", "China", "he");
+        assertThat(wordForm.score()).isEqualByComparingTo("5");
+        assertThat(wordForm.subQuestions()).hasSize(5);
+        assertThat(wordForm.subQuestions()).allSatisfy(sub -> {
+            assertThat(sub.answerMode()).isEqualTo("FILL");
+            assertThat(sub.options()).isEmpty();
+        });
+        assertThat(wordForm.subQuestions().get(0).answer()).isEqualTo("hers");
+
+        ExamApiDtos.DraftItem reading = draft.questions().get(2);
+        assertThat(reading.type()).isEqualTo("READING");
+        assertThat(reading.wordBank()).isEmpty();
+        assertThat(reading.subQuestions())
+                .extracting(ExamApiDtos.SubQuestion::answerMode)
+                .containsExactly("OPEN", "OPEN", "FILL", "CHOICE");
+        assertThat(reading.subQuestions().get(0).answer()).isEqualTo("He went to the zoo.");
+        assertThat(reading.subQuestions().get(3).options()).containsExactly("Math", "English");
+        assertThat(reading.subQuestions().get(3).answer()).isEqualTo("Math");
+    }
+
+    @Test
+    void reportsWordBankAndAnswerModeErrorsPerCell() throws Exception {
+        byte[] bytes = workbookBytes(wb -> {
+            Sheet questions = wb.getSheet("题目");
+            setRow(questions, 1, "1", "CLOZE", "cloze",
+                    "", "", "", "", "", "", "", "passage", "extra");
+            setRow(questions, 2, "2", "WORD_FORM", "word form",
+                    "", "", "", "", "", "", "", "passage", "");
+            setRow(questions, 3, "3", "DIALOGUE", "dialogue",
+                    "", "", "", "", "", "", "", "dialogue material", "Hi. | Bye.");
+            setRow(questions, 4, "4", "READING", "reading",
+                    "", "", "", "", "", "", "", "passage", "");
+            setRow(questions, 5, "5", "WORD_FORM", "word form two",
+                    "", "", "", "", "", "", "", "passage", "good");
+
+            Sheet subs = wb.getSheet("小题");
+            // Parent 3: answer letter outside bank; BANK_CHOICE with options; invalid mode for type.
+            setRow(subs, 1, "3", "1", "1", "", "", "", "", "C", "", "1", "");
+            setRow(subs, 2, "3", "2", "2", "one", "two", "", "", "one", "", "1", "BANK_CHOICE");
+            setRow(subs, 3, "3", "3", "3", "", "", "", "", "Hi.", "", "1", "CHOICE");
+            // Parent 4: OPEN with options; CHOICE without options; disallowed/invalid modes.
+            setRow(subs, 4, "4", "1", "1", "a", "b", "", "", "a", "", "1", "OPEN");
+            setRow(subs, 5, "4", "2", "2", "", "", "", "", "x", "", "1", "CHOICE");
+            setRow(subs, 6, "4", "3", "3", "", "", "", "", "x", "", "1", "BANK_CHOICE");
+            setRow(subs, 7, "4", "4", "4", "", "", "", "", "x", "", "1", "XYZ");
+            // Parent 5: WORD_FORM only allows FILL.
+            setRow(subs, 8, "5", "1", "1", "", "", "", "", "better", "", "1", "CHOICE");
+        });
+
+        ExamExcelImportService.ParseResult result = parse(bytes);
+
+        assertThat(result.draft()).isNull();
+        List<ExamApiDtos.ExcelImportError> errors = result.errors();
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "题目", 2, "L", "仅补全对话、方框选词可以填写词框"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "题目", 3, "L", "方框选词题缺少方框中的单词"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 2, "H", "答案必须是词框中的一项"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 3, "D", "使用共享词框（BANK_CHOICE）时小题选项列请留空"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 3, "H", "答案必须是词框中的一项"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 4, "K", "补全对话不支持作答方式 CHOICE"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 5, "D", "开放回答（OPEN）的小题不需要填写选项"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 6, "D", "选择题型小题至少需要填写 2 个选项"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 7, "K", "阅读理解不支持作答方式 BANK_CHOICE"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 8, "K", "作答方式无效"));
+        assertThat(errors).anySatisfy(error ->
+                assertCell(error, "小题", 9, "K", "方框选词不支持作答方式 CHOICE"));
     }
 
     @Test

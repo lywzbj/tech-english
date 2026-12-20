@@ -368,16 +368,23 @@ public class ExamPaperService {
 
     private List<ExamApiDtos.ExamQuestionView> questionViews(List<ExamQuestionSnapshot> snapshots) {
         return snapshots.stream()
-                .map(snapshot -> new ExamApiDtos.ExamQuestionView(
-                        snapshot.questionId(), snapshot.type(), snapshot.prompt(),
-                        snapshot.options() == null ? List.of() : snapshot.options(),
-                        snapshot.maxScore(), snapshot.material(),
-                        snapshot.subQuestions() == null ? List.of()
-                                : snapshot.subQuestions().stream()
-                                        .map(sub -> new ExamApiDtos.SubQuestionView(
-                                                sub.stem(),
-                                                sub.options() == null ? List.of() : sub.options()))
-                                        .toList()))
+                .map(snapshot -> {
+                    List<String> bank = snapshot.wordBank() == null ? List.of() : snapshot.wordBank();
+                    List<ExamApiDtos.SubQuestionView> subs =
+                            snapshot.subQuestions() == null ? List.of()
+                                    : snapshot.subQuestions().stream()
+                                            .map(sub -> new ExamApiDtos.SubQuestionView(
+                                                    sub.stem(),
+                                                    sub.options() == null ? List.of() : sub.options(),
+                                                    ExamAnswerMode.effective(snapshot.type(), sub.answerMode(),
+                                                            sub.options() == null ? List.of() : sub.options(),
+                                                            bank)))
+                                            .toList();
+                    return new ExamApiDtos.ExamQuestionView(
+                            snapshot.questionId(), snapshot.type(), snapshot.prompt(),
+                            snapshot.options() == null ? List.of() : snapshot.options(),
+                            snapshot.maxScore(), snapshot.material(), subs, bank);
+                })
                 .toList();
     }
 
@@ -468,7 +475,10 @@ public class ExamPaperService {
                     question.getId(), question.getQuestionKey(), question.getType(),
                     question.getPrompt(), readOptions(question.getOptionsJson()),
                     link.getScore(), link.getSortOrder(),
-                    question.getMaterial(), subViews(question.getSubQuestionsJson())));
+                    question.getMaterial(),
+                    subViews(question.getType(), readOptions(question.getWordBankJson()),
+                            question.getSubQuestionsJson()),
+                    readOptions(question.getWordBankJson())));
         }
         return cards;
     }
@@ -504,10 +514,13 @@ public class ExamPaperService {
     }
 
     /** Stored sub-questions with answers stripped — display views must never leak them. */
-    private List<ExamApiDtos.SubQuestionView> subViews(String subQuestionsJson) {
+    private List<ExamApiDtos.SubQuestionView> subViews(
+            String type, List<String> wordBank, String subQuestionsJson) {
         return readStoredSubQuestions(subQuestionsJson).stream()
                 .map(sub -> new ExamApiDtos.SubQuestionView(sub.stem(),
-                        sub.options() == null ? List.of() : sub.options()))
+                        sub.options() == null ? List.of() : sub.options(),
+                        ExamAnswerMode.effective(type, sub.answerMode(),
+                                sub.options() == null ? List.of() : sub.options(), wordBank)))
                 .toList();
     }
 

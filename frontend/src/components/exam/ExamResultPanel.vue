@@ -95,8 +95,10 @@ function timeText(iso: string | null): string {
             <QuestionComposite
               v-if="isCompositeType(item.type) && item.subResults?.length"
               :index="index + 1"
+              :type="item.type"
               :prompt="item.prompt"
               :material="item.material || ''"
+              :word-bank="item.wordBank || []"
               :sub-questions="item.subResults"
               :model-value="item.yourAnswer"
               :sub-results="item.subResults"

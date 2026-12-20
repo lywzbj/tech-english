@@ -66,7 +66,7 @@ public class Question extends BaseEntity {
     @Column(name = "sub_point", length = 120)
     private String subPoint;
 
-    /** MCQ / TRANSFORM / TRANSLATE / PRODUCE / TRUE_FALSE / HEADING / SHORT_ANSWER / FILL_BLANK / WRITING / CLOZE / READING. */
+    /** MCQ / TRANSFORM / TRANSLATE / PRODUCE / TRUE_FALSE / HEADING / SHORT_ANSWER / FILL_BLANK / WRITING / CLOZE / READING / DIALOGUE / WORD_FORM. */
     @Column(name = "question_type", nullable = false, length = 20)
     private String type;
 
@@ -83,7 +83,7 @@ public class Question extends BaseEntity {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String prompt;
 
-    /** JSON array of option texts; {@code []} for open (typed-answer) items. */
+    /** JSON array of option texts; {@code []} for composite/open (typed-answer) items. */
     @Column(name = "options_json", nullable = false, columnDefinition = "TEXT")
     private String optionsJson;
 
@@ -94,13 +94,21 @@ public class Question extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String explanation;
 
-    /** 复合题（CLOZE/READING）的共享材料：完形短文或阅读文章原文；其余题型为 null。 */
+    /** 复合题的共享材料：短文、阅读文章或对话原文；其余题型为 null。 */
     @Column(columnDefinition = "TEXT")
     private String material;
 
     /**
-     * 复合题的小题 JSON 数组 {@code [{stem,options,answer,explanation,score}]}；
-     * options 为空数组 = 填空型小题。其余题型为 null。
+     * 复合题的共享词框/句框 JSON 数组：补全对话的备选句子、方框选词的
+     * 原形单词；其余题型为 null。
+     */
+    @Column(name = "word_bank_json", columnDefinition = "TEXT")
+    private String wordBankJson;
+
+    /**
+     * 复合题的小题 JSON 数组
+     * {@code [{stem,options,answer,explanation,score,answerMode}]}；
+     * answerMode 决定选择、词框选择、精确填空或开放回答。其余题型为 null。
      */
     @Column(name = "sub_questions_json", columnDefinition = "TEXT")
     private String subQuestionsJson;

@@ -78,7 +78,8 @@ public class ExamQuestionService {
                 question.getExplanation() == null ? "" : question.getExplanation(),
                 link.getScore(),
                 question.getMaterial() == null ? "" : question.getMaterial(),
-                readSubQuestions(question.getSubQuestionsJson()));
+                readSubQuestions(question.getSubQuestionsJson()),
+                readStringList(question.getWordBankJson()));
     }
 
     /** Updates content in place while preserving the question and link identities. */
@@ -96,7 +97,7 @@ public class ExamQuestionService {
         ExamApiDtos.DraftItem item = new ExamApiDtos.DraftItem(
                 null, request.type(), request.prompt(), request.options(), request.answer(),
                 request.explanation(), request.score(), List.of(), request.material(),
-                request.subQuestions());
+                request.subQuestions(), request.wordBank());
         validateAll(List.of(item));
 
         snapshotService.freezeExistingAttempts(paperId);
@@ -132,15 +133,18 @@ public class ExamQuestionService {
 
         BigDecimal linkScore;
         if (QuestionType.isComposite(type)) {
-            List<ExamApiDtos.SubQuestion> subs = item.subQuestions() == null
-                    ? List.of() : item.subQuestions();
+            List<String> bank = ExamQuestionContent.cleanWordBank(item.wordBank());
+            List<ExamApiDtos.SubQuestion> subs = ExamQuestionContent.normaliseSubQuestions(
+                    type, item.subQuestions(), bank);
             question.setMaterial(item.material() == null ? null : item.material().strip());
+            question.setWordBankJson(bank.isEmpty() ? null : writeJson(bank));
             question.setSubQuestionsJson(writeJson(subs));
             question.setAnswer(writeJson(subs.stream().map(ExamApiDtos.SubQuestion::answer).toList()));
             linkScore = subs.stream().map(ExamApiDtos.SubQuestion::score)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
         } else {
             question.setMaterial(null);
+            question.setWordBankJson(null);
             question.setSubQuestionsJson(null);
             question.setAnswer(ExamQuestionContent.normaliseAnswer(type, item.answer()));
             linkScore = item.score();
@@ -173,6 +177,10 @@ public class ExamQuestionService {
         } catch (Exception ex) {
             return List.of();
         }
+    }
+
+    private List<String> readStringList(String json) {
+        return readOptions(json);
     }
 
     private List<ExamApiDtos.SubQuestion> readSubQuestions(String json) {

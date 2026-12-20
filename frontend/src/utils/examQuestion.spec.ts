@@ -37,6 +37,27 @@ describe('exam question type helpers', () => {
     expect(item.score).toBe(1)
   })
 
+  it('defaults dialogue sub-questions to bank choices and clears per-sub options', () => {
+    const item = question({ type: 'DIALOGUE', wordBank: ['How are you?', 'Bye.'] })
+    normalizeQuestionForType(item)
+
+    expect(item.subQuestions?.[0].answerMode).toBe('BANK_CHOICE')
+    expect(item.subQuestions?.[0].options).toEqual([])
+  })
+
+  it('keeps reading open sub-questions as open', () => {
+    const item = question({
+      type: 'READING',
+      subQuestions: [
+        { stem: 'Why?', options: [], answer: 'Because...', explanation: '', score: 2, answerMode: 'OPEN' },
+      ],
+    })
+    normalizeQuestionForType(item)
+
+    expect(item.subQuestions?.[0].answerMode).toBe('OPEN')
+    expect(item.subQuestions?.[0].answer).toBe('Because...')
+  })
+
   it('recomputes the composite score from sub-questions', () => {
     const item = question({
       type: 'CLOZE',
