@@ -40,8 +40,10 @@ public class ExamController {
     }
 
     @GetMapping
-    public List<ExamApiDtos.PaperSummary> list(@AuthenticationPrincipal AuthUser user) {
-        return paperService.list(user.id());
+    public ExamApiDtos.PaperPageResponse list(@AuthenticationPrincipal AuthUser user,
+                                              @RequestParam(defaultValue = "0") int page,
+                                              @RequestParam(defaultValue = "10") int size) {
+        return paperService.page(user.id(), page, size);
     }
 
     @PostMapping
@@ -65,6 +67,13 @@ public class ExamController {
     @DeleteMapping("/{id}")
     public void delete(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
         paperService.delete(user.id(), id);
+    }
+
+    /** Soft-deletes several papers in one transaction; ids not owned by the user are ignored. */
+    @PostMapping("/batch-delete")
+    public ExamApiDtos.BatchDeleteResponse batchDelete(@AuthenticationPrincipal AuthUser user,
+                                                       @Valid @RequestBody ExamApiDtos.BatchDeleteRequest request) {
+        return new ExamApiDtos.BatchDeleteResponse(paperService.deleteBatch(user.id(), request.ids()));
     }
 
     @GetMapping("/{id}/questions/{questionId}")

@@ -2,6 +2,7 @@ package com.techenglish.app.feature.exams
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,11 @@ import com.techenglish.app.core.markdown.MarkdownContent
  * （正确项绿底、错误玫红底、参考答案、解析、复合题逐小题明细）。
  */
 @Composable
-fun ExamResultScreen(result: ExamsViewModel.ResultView, onClose: () -> Unit) {
+fun ExamResultScreen(
+    result: ExamsViewModel.ResultView,
+    onClose: () -> Unit,
+    onRetry: () -> Unit,
+) {
     BackHandler { onClose() }
     Column(
         Modifier
@@ -90,9 +95,15 @@ fun ExamResultScreen(result: ExamsViewModel.ResultView, onClose: () -> Unit) {
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(result.paperName, style = TechTypography.body, color = Tech.colors.muted)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TechPill("用时 ${formatElapsed(result.elapsedSeconds)}", tone = PillTone.PLAIN)
+                        if (result.mode == EXAM_MODE_PRACTICE) {
+                            TechPill("练习模式 · 不限时", tone = PillTone.GREEN)
+                        } else {
+                            TechPill("用时 ${formatElapsed(result.elapsedSeconds ?: 0)}", tone = PillTone.PLAIN)
+                        }
                         if (result.overtime) TechPill("超时", tone = PillTone.AMBER)
                         TechPill("${result.results.size} 题", tone = PillTone.PLAIN)
                     }
@@ -115,15 +126,34 @@ fun ExamResultScreen(result: ExamsViewModel.ResultView, onClose: () -> Unit) {
                 ResultQuestionCard(index, item)
             }
             Spacer(Modifier.height(10.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .background(Tech.colors.greenSolid, TechShapes.sm)
-                    .clickable { onClose() },
-                contentAlignment = Alignment.Center,
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("完成", color = Color.White)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .background(Tech.colors.surface, TechShapes.sm)
+                        .border(1.dp, Tech.colors.line, TechShapes.sm)
+                        .clickable { onClose() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("返回试卷", color = Tech.colors.inkSoft)
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .background(Tech.colors.greenSolid, TechShapes.sm)
+                        .clickable { onRetry() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (result.mode == EXAM_MODE_PRACTICE) "再练一次" else "再考一次",
+                        color = Color.White,
+                    )
+                }
             }
             Spacer(Modifier.height(30.dp))
         }
@@ -175,10 +205,18 @@ private fun ResultQuestionCard(index: Int, item: ExamsViewModel.ResultView.Resul
                 Spacer(Modifier.width(8.dp))
                 TechPill(
                     "${trimDouble(graded.score)}/${trimDouble(graded.maxScore)} 分",
-                    tone = if (correct == true) PillTone.GREEN else PillTone.ROSE,
+                    tone = when (correct) {
+                        true -> PillTone.GREEN
+                        false -> PillTone.ROSE
+                        else -> PillTone.PLAIN
+                    },
                 )
                 Spacer(Modifier.width(8.dp))
                 TechPill(typeLabel(question.type), tone = PillTone.PLAIN)
+                if (item.skipped) {
+                    Spacer(Modifier.width(8.dp))
+                    TechPill("不会做", tone = PillTone.AMBER)
+                }
             }
             Spacer(Modifier.height(12.dp))
             Text(question.prompt, style = TechTypography.question, color = Tech.colors.ink)

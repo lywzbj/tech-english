@@ -238,6 +238,15 @@ public class ReadingService {
 
     @Transactional
     public ReadingDtos.CompleteResponse complete(Long userId, Long articleId, ReadingDtos.CompleteRequest request) {
+        return completeWithOutcome(userId, articleId, request).response();
+    }
+
+    /**
+     * Same contract as {@link #complete}, additionally returning the persisted session so
+     * the Android sync endpoint can echo the canonical server row to the client.
+     */
+    @Transactional
+    public CompleteOutcome completeWithOutcome(Long userId, Long articleId, ReadingDtos.CompleteRequest request) {
         ReadingArticle article = requireArticle(articleId);
         List<Question> questions = readingQuestions(articleId);
         Map<Long, String> submitted = request.answers() == null ? Map.of() : request.answers().stream()
@@ -278,7 +287,36 @@ public class ReadingService {
         String message = questions.isEmpty()
                 ? "阅读已记录。可以选一段话让 AI 帮你拆解。"
                 : "完成阅读，答对 " + correct + "/" + questions.size() + " 题。";
-        return new ReadingDtos.CompleteResponse(questions.size(), correct, score, message);
+        return new CompleteOutcome(
+                new ReadingDtos.CompleteResponse(questions.size(), correct, score, message), session);
+    }
+
+    /** Result of one completion: the legacy response plus the stored session row. */
+    public record CompleteOutcome(ReadingDtos.CompleteResponse response, ReadingSession session) {
+    }
+
+    /**
+     * App 端“只读文章、不做理解题”的完成记录：只落阅读会话与进度重置，
+     * 不生成题目作答流水，也不把未作答的题目算成 0 分。
+     */
+    @Transactional
+    public ReadingSession recordReadingOnly(Long userId, Long articleId, int minutes) {
+        ReadingArticle article = requireArticle(articleId);
+        int safeMinutes = Math.max(1, Math.min(240, minutes));
+        Instant now = Instant.now();
+        ReadingSession session = new ReadingSession();
+        session.setUserId(userId);
+        session.setArticleId(articleId);
+        session.setStartedAt(now.minusSeconds(safeMinutes * 60L));
+        session.setFinishedAt(now);
+        session.setMinutes(safeMinutes);
+        session.setQuestionsCorrect(0);
+        session.setQuestionsTotal(0);
+        sessionRepository.save(session);
+        upsertProgress(userId, articleId, 0);
+        learningEventService.record(userId, "ARTICLE_COMPLETED", "ARTICLE", article.getId(),
+                Map.of("minutes", safeMinutes, "correct", 0, "total", 0));
+        return session;
     }
 
     private ReadingDtos.ArticleSummary toSummary(ReadingArticle article, boolean read, int scrollPercent,

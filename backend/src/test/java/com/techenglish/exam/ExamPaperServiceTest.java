@@ -8,10 +8,17 @@ import com.techenglish.concept.ConceptNodeRepository;
 import com.techenglish.concept.ConceptNodeType;
 import com.techenglish.question.QuestionRepository;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,6 +27,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyIterable;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -120,6 +128,121 @@ class ExamPaperServiceTest {
             assertThat(summary.conceptName()).isNull();
         });
         verify(conceptNodeRepository, never()).findAllById(anyIterable());
+    }
+
+    @Test
+    void pageReturnsTheRequestedSliceWithTotalAndStats() {
+        ExamPaper first = paper(11L, "Paper A");
+        ExamPaper second = paper(12L, "Paper B");
+        when(paperRepository.findPageByUserIdAndDeletedOrderByIdDesc(
+                eq(USER_ID), eq(0), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(first, second), PageRequest.of(1, 2), 5));
+        ExamPaperQuestion link = new ExamPaperQuestion();
+        link.setExamPaperId(11L);
+        link.setQuestionId(1L);
+        link.setScore(new BigDecimal("5"));
+        when(linkRepository.findByExamPaperIdInAndDeleted(anyCollection(), eq(0)))
+                .thenReturn(List.of(link));
+        ExamAttempt submitted = attempt(201L, ExamAttempt.MODE_EXAM, ExamAttempt.STATUS_SUBMITTED);
+        submitted.setExamPaperId(11L);
+        submitted.setScore(new BigDecimal("4"));
+        ExamAttempt inProgress = attempt(202L, ExamAttempt.MODE_EXAM, ExamAttempt.STATUS_IN_PROGRESS);
+        inProgress.setExamPaperId(11L);
+        when(attemptRepository.findByUserIdAndDeletedOrderByIdDesc(USER_ID, 0))
+                .thenReturn(List.of(submitted, inProgress));
+
+        ExamApiDtos.PaperPageResponse response = service.page(USER_ID, 1, 2);
+
+        assertThat(response.total()).isEqualTo(5);
+        assertThat(response.page()).isEqualTo(1);
+        assertThat(response.size()).isEqualTo(2);
+        assertThat(response.items()).hasSize(2);
+        assertThat(response.items().get(0)).satisfies(summary -> {
+            assertThat(summary.id()).isEqualTo(11L);
+            assertThat(summary.questionCount()).isEqualTo(1);
+            assertThat(summary.attemptCount()).isEqualTo(1);
+            assertThat(summary.bestScore()).isEqualByComparingTo("4");
+        });
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(paperRepository).findPageByUserIdAndDeletedOrderByIdDesc(
+                eq(USER_ID), eq(0), pageable.capture());
+        assertThat(pageable.getValue().getPageNumber()).isEqualTo(1);
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(2);
+    }
+
+    @Test
+    void pageClampsNegativePageAndOversizedPageSize() {
+        when(paperRepository.findPageByUserIdAndDeletedOrderByIdDesc(
+                eq(USER_ID), eq(0), any(Pageable.class)))
+                .thenReturn(Page.empty());
+
+        ExamApiDtos.PaperPageResponse response = service.page(USER_ID, -3, 500);
+
+        assertThat(response.page()).isZero();
+        assertThat(response.size()).isEqualTo(100);
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(paperRepository).findPageByUserIdAndDeletedOrderByIdDesc(
+                eq(USER_ID), eq(0), pageable.capture());
+        assertThat(pageable.getValue().getPageNumber()).isZero();
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(100);
+    }
+
+    @Test
+    void batchDeleteSoftDeletesOwnedPapersAndTheirMembershipRows() {
+        ExamPaper first = paper(10L, "Paper A");
+        ExamPaper second = paper(11L, "Paper B");
+        when(paperRepository.findByUserIdAndIdInAndDeleted(eq(USER_ID), anyCollection(), eq(0)))
+                .thenReturn(List.of(first, second));
+        ExamPaperQuestion firstLink = new ExamPaperQuestion();
+        firstLink.setExamPaperId(10L);
+        firstLink.setQuestionId(1L);
+        ExamPaperQuestion secondLink = new ExamPaperQuestion();
+        secondLink.setExamPaperId(11L);
+        secondLink.setQuestionId(2L);
+        when(linkRepository.findByExamPaperIdInAndDeleted(anyCollection(), eq(0)))
+                .thenReturn(List.of(firstLink, secondLink));
+
+        int deleted = service.deleteBatch(USER_ID, Arrays.asList(10L, 11L, 10L, null));
+
+        assertThat(deleted).isEqualTo(2);
+        assertThat(first.getDeleted()).isEqualTo(1);
+        assertThat(second.getDeleted()).isEqualTo(1);
+        assertThat(firstLink.getDeleted()).isEqualTo(1);
+        assertThat(secondLink.getDeleted()).isEqualTo(1);
+        verify(paperRepository).saveAll(List.of(first, second));
+        verify(linkRepository).saveAll(List.of(firstLink, secondLink));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<Long>> ids = ArgumentCaptor.forClass(Collection.class);
+        verify(paperRepository).findByUserIdAndIdInAndDeleted(eq(USER_ID), ids.capture(), eq(0));
+        assertThat(ids.getValue()).containsExactly(10L, 11L);
+    }
+
+    @Test
+    void batchDeleteRejectsAnEmptySelection() {
+        ApiException ex = catchThrowableOfType(
+                () -> service.deleteBatch(USER_ID, List.of()), ApiException.class);
+
+        assertThat(ex.getCode()).isEqualTo("EXAM_IDS_REQUIRED");
+        verify(paperRepository, never()).findByUserIdAndIdInAndDeleted(any(), anyCollection(), any());
+    }
+
+    @Test
+    void deleteSoftDeletesThePaperAndItsMembershipRows() {
+        ExamPaper paper = paper();
+        when(paperRepository.findByIdAndUserIdAndDeleted(PAPER_ID, USER_ID, 0))
+                .thenReturn(Optional.of(paper));
+        ExamPaperQuestion link = new ExamPaperQuestion();
+        link.setExamPaperId(PAPER_ID);
+        link.setQuestionId(1L);
+        when(linkRepository.findByExamPaperIdInAndDeleted(List.of(PAPER_ID), 0))
+                .thenReturn(List.of(link));
+
+        service.delete(USER_ID, PAPER_ID);
+
+        assertThat(paper.getDeleted()).isEqualTo(1);
+        assertThat(link.getDeleted()).isEqualTo(1);
+        verify(paperRepository).saveAll(List.of(paper));
+        verify(linkRepository).saveAll(List.of(link));
     }
 
     @Test
@@ -379,10 +502,14 @@ class ExamPaperServiceTest {
     }
 
     private ExamPaper paper() {
+        return paper(PAPER_ID, "Unit 5");
+    }
+
+    private ExamPaper paper(Long id, String name) {
         ExamPaper paper = new ExamPaper();
-        paper.setId(PAPER_ID);
+        paper.setId(id);
         paper.setUserId(USER_ID);
-        paper.setName("Unit 5");
+        paper.setName(name);
         paper.setTag("UNIT");
         paper.setDurationMinutes(60);
         paper.setTotalScore(BigDecimal.ZERO);

@@ -220,29 +220,6 @@ private fun TreeNodeRow(
                 }
             }
         }
-        if (isKnowledge) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Tech.colors.greenSoft, TechShapes.sm)
-                    .clickable { onOpenStudy(node.id) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    node.summary?.ifBlank { null } ?: if (hasLecture) "查看讲义正文" else "暂无讲义",
-                    style = TechTypography.body,
-                    color = Tech.colors.inkSoft,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (hasLecture) "开始学习 ›" else "查看 ›",
-                    style = TechTypography.eyebrow,
-                    color = if (hasLecture) Tech.colors.green else Tech.colors.muted,
-                )
-            }
-        }
         if (expanded) {
             children.sortedBy { it.sortOrder }.forEachIndexed { index, child ->
                 Box(Modifier.padding(start = 16.dp, top = if (index == 0) 8.dp else 0.dp)) {
@@ -306,9 +283,9 @@ fun StudyScreen(
                 TechCard(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    Column(Modifier.padding(26.dp)) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp)) {
                         Eyebrow("KNOWLEDGE · 讲义")
                         Text(
                             node.name,

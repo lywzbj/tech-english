@@ -94,6 +94,34 @@ public class SyncController {
         return syncService.pushAttempt(user.id(), request);
     }
 
+    /** App 上传练习备份（未提交的练习进度），与网页端共用在做练习。 */
+    @PostMapping("/practice")
+    public SyncDtos.PushPracticeResponse pushPractice(@AuthenticationPrincipal AuthUser user,
+                                                       @RequestBody SyncDtos.PushPracticeRequest request) {
+        return syncService.pushPractice(user.id(), request);
+    }
+
+    /** App 上传阅读笔记（新建/删除），返回服务端规范行供回写对齐。 */
+    @PostMapping("/reading-notes")
+    public SyncDtos.PushReadingNotesResponse pushReadingNotes(@AuthenticationPrincipal AuthUser user,
+                                                               @RequestBody SyncDtos.PushReadingNotesRequest request) {
+        return syncService.pushReadingNotes(user.id(), request);
+    }
+
+    /** App 上传阅读进度（最后滚动位置），按文章 upsert。 */
+    @PostMapping("/reading-progress")
+    public SyncDtos.PushReadingProgressResponse pushReadingProgress(@AuthenticationPrincipal AuthUser user,
+                                                                     @RequestBody SyncDtos.PushReadingProgressRequest request) {
+        return syncService.pushReadingProgress(user.id(), request);
+    }
+
+    /** App 上传完成阅读记录，复用服务端判分/流水生成逻辑并回写规范会话行。 */
+    @PostMapping("/reading-sessions")
+    public SyncDtos.PushReadingSessionsResponse pushReadingSessions(@AuthenticationPrincipal AuthUser user,
+                                                                     @RequestBody SyncDtos.PushReadingSessionsRequest request) {
+        return syncService.pushReadingSessions(user.id(), request);
+    }
+
     private static Instant parseInstant(String value) {
         if (value == null || value.isBlank()) {
             return null;

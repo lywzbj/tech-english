@@ -41,6 +41,24 @@ public final class ExamApiDtos {
     ) {
     }
 
+    /** Paged paper list: {@code page} is zero-based, {@code total} counts all live papers. */
+    public record PaperPageResponse(
+            List<PaperSummary> items,
+            long total,
+            int page,
+            int size
+    ) {
+    }
+
+    /** Batch soft-delete body: paper ids owned by the current user. */
+    public record BatchDeleteRequest(
+            @NotEmpty @Size(max = 200) List<Long> ids
+    ) {
+    }
+
+    public record BatchDeleteResponse(int deleted) {
+    }
+
     /** Paper plus its (answer-free) question cards and attempt history. */
     public record PaperDetail(
             Long id,

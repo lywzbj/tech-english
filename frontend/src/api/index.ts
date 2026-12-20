@@ -33,6 +33,7 @@ import type {
   ExamQuestionContent,
   ExamImportDraft,
   ExamPaperDetail,
+  ExamPaperPage,
   ExamPaperRequest,
   ExamPaperSummary,
   ExamSaveResponse,
@@ -186,13 +187,17 @@ export const grammarApi = {
 
 export const examsApi = {
   tags: () => http.get<ExamTagOption[]>('/exams/tags').then((r) => r.data),
-  list: () => http.get<ExamPaperSummary[]>('/exams').then((r) => r.data),
+  /** 分页获取当前用户的试卷；page 从 0 开始。 */
+  list: (params?: { page?: number; size?: number }) =>
+    http.get<ExamPaperPage>('/exams', { params }).then((r) => r.data),
   create: (body: ExamPaperRequest) =>
     http.post<ExamPaperSummary>('/exams', body).then((r) => r.data),
   detail: (id: number) => http.get<ExamPaperDetail>(`/exams/${id}`).then((r) => r.data),
   update: (id: number, body: ExamPaperRequest) =>
     http.put<ExamPaperSummary>(`/exams/${id}`, body).then((r) => r.data),
   remove: (id: number) => http.delete(`/exams/${id}`).then(() => undefined),
+  removeMany: (ids: number[]) =>
+    http.post<{ deleted: number }>('/exams/batch-delete', { ids }).then((r) => r.data),
   removeQuestion: (id: number, questionId: number) =>
     http.delete<ExamPaperDetail>(`/exams/${id}/questions/${questionId}`).then((r) => r.data),
   editableQuestion: (id: number, questionId: number) =>

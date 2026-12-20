@@ -1,5 +1,7 @@
 package com.techenglish.sync;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.techenglish.common.ApiException;
 import com.techenglish.concept.ConceptNode;
 import com.techenglish.concept.ConceptNodeRepository;
@@ -27,17 +29,34 @@ import com.techenglish.identity.AuthService;
 import com.techenglish.identity.IdentityDtos;
 import com.techenglish.question.Question;
 import com.techenglish.question.QuestionRepository;
+import com.techenglish.reading.ReadingArticle;
+import com.techenglish.reading.ReadingArticleRepository;
+import com.techenglish.reading.ReadingDtos;
+import com.techenglish.reading.ReadingNote;
+import com.techenglish.reading.ReadingNoteRepository;
+import com.techenglish.reading.ReadingNoteType;
+import com.techenglish.reading.ReadingProgress;
+import com.techenglish.reading.ReadingProgressRepository;
+import com.techenglish.reading.ReadingService;
+import com.techenglish.reading.ReadingSession;
+import com.techenglish.reading.ReadingSessionRepository;
+import com.techenglish.reading.ReadingTag;
+import com.techenglish.reading.ReadingTagRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -72,6 +91,13 @@ public class SyncService {
     private final ExamPaperService paperService;
     private final AuthService authService;
     private final DictionaryProperties dictionaryProperties;
+    private final ObjectMapper objectMapper;
+    private final ReadingTagRepository readingTagRepository;
+    private final ReadingArticleRepository readingArticleRepository;
+    private final ReadingNoteRepository readingNoteRepository;
+    private final ReadingProgressRepository readingProgressRepository;
+    private final ReadingSessionRepository readingSessionRepository;
+    private final ReadingService readingService;
 
     public SyncDtos.StatusResponse status() {
         return new SyncDtos.StatusResponse(Instant.now(), dataVersion(), youdaoDbInfo());
@@ -133,10 +159,13 @@ public class SyncService {
                 .toList();
 
         List<SyncDtos.DictionaryWordRow> dictionaryWords = dictionaryWords(since);
+        ReadingContent reading = readingContent(since);
 
         return new SyncDtos.PullResponse(serverTime, since == null, null, conceptNodes,
                 paperRows, paperQuestions, questions, wordTags, wordTagLinks,
-                dictionaryWords, List.of(), List.of());
+                dictionaryWords, List.of(), List.of(),
+                reading.tags(), reading.articles(), reading.questions(),
+                List.of(), List.of(), List.of());
     }
 
     /**
@@ -203,9 +232,11 @@ public class SyncService {
                 .filter(attempt -> changed(attempt.getUpdatedAt(), attempt.getDeleted(), since))
                 .map(attempt -> new SyncDtos.AttemptRow(
                         attempt.getId(), attempt.getExamPaperId(), attempt.getStatus(),
+                        modeOf(attempt),
                         attempt.getStartedAt(), attempt.getSubmittedAt(), attempt.getElapsedSeconds(),
                         attempt.getOvertime(), attempt.getScore(), attempt.getTotalScore(),
-                        attempt.getUpdatedAt(), attempt.getDeleted()))
+                        attempt.getUpdatedAt(), attempt.getDeleted(),
+                        practiceProgress(attempt)))
                 .toList();
 
         List<SyncDtos.AttemptQuestionRow> attemptQuestions = attemptIds.isEmpty() ? List.of()
@@ -217,9 +248,310 @@ public class SyncService {
                         row.getJudgedBy(), row.getFeedback(), row.getUpdatedAt(), row.getDeleted()))
                 .toList();
 
+        ReadingContent reading = readingContent(since);
+
+        List<SyncDtos.ReadingNoteRow> readingNotes = readingNoteRepository
+                .findByUserIdOrderByIdAsc(userId).stream()
+                .filter(note -> changed(note.getUpdatedAt(), valueOrZero(note.getDeleted()), since))
+                .map(SyncService::toReadingNoteRow)
+                .toList();
+
+        List<SyncDtos.ReadingProgressRow> readingProgress = readingProgressRepository
+                .findByUserId(userId).stream()
+                .filter(row -> changed(row.getUpdatedAt(), valueOrZero(row.getDeleted()), since))
+                .map(row -> new SyncDtos.ReadingProgressRow(
+                        row.getArticleId(), row.getScrollPercent(), row.getUpdatedAt(),
+                        valueOrZero(row.getDeleted())))
+                .toList();
+
+        List<SyncDtos.ReadingSessionRow> readingSessions = readingSessionRepository
+                .findByUserIdOrderByStartedAtDesc(userId).stream()
+                .filter(row -> changed(row.getUpdatedAt(), valueOrZero(row.getDeleted()), since))
+                .map(SyncService::toReadingSessionRow)
+                .toList();
+
         return new SyncDtos.PullResponse(serverTime, since == null, profile, conceptNodes,
                 paperRows, paperQuestions, questions, wordTags, wordTagLinks,
-                List.of(), attemptRows, attemptQuestions);
+                List.of(), attemptRows, attemptQuestions,
+                reading.tags(), reading.articles(), reading.questions(),
+                readingNotes, readingProgress, readingSessions);
+    }
+
+    // ---- Reading Lab content and personal sync ---------------------------
+
+    private record ReadingContent(
+            List<SyncDtos.ReadingTagRow> tags,
+            List<SyncDtos.ReadingArticleRow> articles,
+            List<SyncDtos.ReadingQuestionRow> questions
+    ) {
+    }
+
+    /** Public reading content: document tags, full article bodies, static comprehension questions. */
+    private ReadingContent readingContent(Instant since) {
+        List<SyncDtos.ReadingTagRow> tags = readingTagRepository
+                .findAllByOrderBySortOrderAscIdAsc().stream()
+                .filter(tag -> changed(tag.getUpdatedAt(), valueOrZero(tag.getDeleted()), since))
+                .map(SyncService::toReadingTagRow)
+                .toList();
+
+        List<SyncDtos.ReadingArticleRow> articles = readingArticleRepository
+                .findAllIncludingDeleted().stream()
+                .filter(article -> changed(article.getUpdatedAt(), valueOrZero(article.getDeleted()), since))
+                .map(SyncService::toReadingArticleRow)
+                .toList();
+
+        List<SyncDtos.ReadingQuestionRow> questions = questionRepository
+                .findStaticReading(Question.DOMAIN_READING).stream()
+                .filter(question -> changed(question.getUpdatedAt(), valueOrZero(question.getDeleted()), since))
+                .map(SyncService::toReadingQuestionRow)
+                .toList();
+
+        return new ReadingContent(tags, articles, questions);
+    }
+
+    private static SyncDtos.ReadingTagRow toReadingTagRow(ReadingTag tag) {
+        return new SyncDtos.ReadingTagRow(tag.getId(), tag.getName(),
+                tag.getSourceType() == null ? null : tag.getSourceType().name(),
+                tag.getSortOrder(), valueOrZero(tag.getEnableStatus()) == 0,
+                tag.getUpdatedAt(), valueOrZero(tag.getDeleted()));
+    }
+
+    private static SyncDtos.ReadingArticleRow toReadingArticleRow(ReadingArticle article) {
+        return new SyncDtos.ReadingArticleRow(article.getId(), article.getTitle(),
+                article.getSubtitle(),
+                article.getSourceType() == null ? null : article.getSourceType().name(),
+                article.getTagId(), article.getSourceUrl(), article.getSummary(),
+                article.getContentMd(), article.getWordCount(), article.getCefrLevel(),
+                article.getTopicsJson(), article.getEstimatedMinutes(),
+                article.getUpdatedAt(), valueOrZero(article.getDeleted()));
+    }
+
+    private static SyncDtos.ReadingQuestionRow toReadingQuestionRow(Question question) {
+        return new SyncDtos.ReadingQuestionRow(question.getId(), question.getArticleId(),
+                question.getType(), question.getPrompt(), question.getOptionsJson(),
+                question.getAnswer(), question.getExplanation(), question.getSortOrder(),
+                question.getUpdatedAt(), valueOrZero(question.getDeleted()));
+    }
+
+    private static SyncDtos.ReadingNoteRow toReadingNoteRow(ReadingNote note) {
+        return new SyncDtos.ReadingNoteRow(note.getId(), note.getArticleId(), note.getNoteType(),
+                note.getSelectedText(), note.getContextText(), note.getHeadingId(),
+                note.getHeadingText(), note.getMemo(), note.getAiJson(),
+                note.getPromptVersion(), note.getProvider(), note.getModel(),
+                note.getGrammarTopicId(), note.getCreatedAt(), note.getUpdatedAt(),
+                valueOrZero(note.getDeleted()));
+    }
+
+    private static SyncDtos.ReadingSessionRow toReadingSessionRow(ReadingSession session) {
+        return new SyncDtos.ReadingSessionRow(session.getId(), session.getArticleId(),
+                session.getStartedAt(), session.getFinishedAt(), session.getMinutes(),
+                session.getQuestionsCorrect(), session.getQuestionsTotal(),
+                session.getUpdatedAt(), valueOrZero(session.getDeleted()));
+    }
+
+    /**
+     * 阅读笔记同步：本地新建笔记落库（同文章/类型/文本去重，复用软删行），
+     * 已同步笔记按 serverId 删除；返回服务端规范行供 App 替换负数临时 id。
+     */
+    @Transactional
+    public SyncDtos.PushReadingNotesResponse pushReadingNotes(Long userId,
+                                                               SyncDtos.PushReadingNotesRequest request) {
+        List<SyncDtos.ReadingNotePushRow> incoming = request == null || request.notes() == null
+                ? List.of() : request.notes();
+        List<SyncDtos.ReadingNotePushResult> results = new ArrayList<>();
+        for (SyncDtos.ReadingNotePushRow row : incoming) {
+            if (row == null) {
+                continue;
+            }
+            long localId = row.localId() == null ? 0L : row.localId();
+            Long serverId = row.serverId() != null && row.serverId() > 0
+                    ? row.serverId() : (localId > 0 ? localId : null);
+
+            if (row.deleted() == 1) {
+                if (serverId != null) {
+                    readingNoteRepository.findById(serverId)
+                            .filter(note -> note.getUserId().equals(userId))
+                            .filter(note -> valueOrZero(note.getDeleted()) == 0)
+                            .ifPresent(note -> {
+                                note.setDeleted(1);
+                                readingNoteRepository.saveAndFlush(note);
+                            });
+                }
+                results.add(new SyncDtos.ReadingNotePushResult(localId, true, null));
+                continue;
+            }
+
+            Long articleId = row.articleId();
+            if (articleId == null || readingArticleRepository.findById(articleId).isEmpty()) {
+                results.add(new SyncDtos.ReadingNotePushResult(localId, true, null));
+                continue;
+            }
+            ReadingNoteType type = ReadingNoteType.parse(row.noteType());
+            String selectedText = truncate(normalizeNoteText(row.selectedText()), 800);
+            if (type == null || selectedText.isBlank()) {
+                results.add(new SyncDtos.ReadingNotePushResult(localId, true, null));
+                continue;
+            }
+
+            ReadingNote note = null;
+            if (serverId != null) {
+                note = readingNoteRepository.findById(serverId)
+                        .filter(existing -> existing.getUserId().equals(userId))
+                        .orElse(null);
+                if (note == null || valueOrZero(note.getDeleted()) == 1) {
+                    // 服务端已删除或不存在：让客户端清掉本地已同步行。
+                    results.add(new SyncDtos.ReadingNotePushResult(localId, true, null));
+                    continue;
+                }
+            }
+
+            if (note == null) {
+                String textHash = sha256(selectedText);
+                Optional<ReadingNote> existing = readingNoteRepository
+                        .findAnyIncludingDeleted(userId, articleId, type.name(), textHash);
+                if (existing.isPresent()) {
+                    note = existing.get();
+                    boolean revived = valueOrZero(note.getDeleted()) == 1;
+                    note.setDeleted(0);
+                    if (revived || note.getSelectedText() == null) {
+                        note.setSelectedText(selectedText);
+                    }
+                    if (revived || note.getHeadingId() == null) {
+                        note.setHeadingId(trimToNull(row.headingId(), 200));
+                    }
+                    if (revived || note.getHeadingText() == null) {
+                        note.setHeadingText(trimToNull(row.headingText(), 240));
+                    }
+                    if (revived || note.getContextText() == null) {
+                        note.setContextText(trimToNull(row.contextText(), 1200));
+                    }
+                    if (row.memo() != null && !row.memo().isBlank()
+                            && (revived || note.getMemo() == null || note.getMemo().isBlank())) {
+                        note.setMemo(trimToNull(row.memo(), 1000));
+                    }
+                } else {
+                    note = new ReadingNote();
+                    note.setUserId(userId);
+                    note.setArticleId(articleId);
+                    note.setNoteType(type.name());
+                    note.setTextHash(textHash);
+                    note.setSelectedText(selectedText);
+                    note.setContextText(trimToNull(row.contextText(), 1200));
+                    note.setHeadingId(trimToNull(row.headingId(), 200));
+                    note.setHeadingText(trimToNull(row.headingText(), 240));
+                    note.setMemo(trimToNull(row.memo(), 1000));
+                    note.setDeleted(0);
+                }
+            } else {
+                // 已同步行只接受备注/上下文更新，保留服务端生成的 AI 解析。
+                if (row.memo() != null) {
+                    note.setMemo(trimToNull(row.memo(), 1000));
+                }
+                if (row.contextText() != null) {
+                    note.setContextText(trimToNull(row.contextText(), 1200));
+                }
+                if (row.headingId() != null) {
+                    note.setHeadingId(trimToNull(row.headingId(), 200));
+                }
+                if (row.headingText() != null) {
+                    note.setHeadingText(trimToNull(row.headingText(), 240));
+                }
+            }
+            note = readingNoteRepository.saveAndFlush(note);
+            results.add(new SyncDtos.ReadingNotePushResult(localId, false, toReadingNoteRow(note)));
+        }
+        return new SyncDtos.PushReadingNotesResponse(results);
+    }
+
+    /** 阅读进度同步：按文章 upsert 最后滚动百分比，返回服务端规范行。 */
+    @Transactional
+    public SyncDtos.PushReadingProgressResponse pushReadingProgress(Long userId,
+                                                                     SyncDtos.PushReadingProgressRequest request) {
+        List<SyncDtos.ReadingProgressPushRow> incoming = request == null || request.progress() == null
+                ? List.of() : request.progress();
+        List<SyncDtos.ReadingProgressRow> out = new ArrayList<>();
+        for (SyncDtos.ReadingProgressPushRow row : incoming) {
+            if (row == null || row.articleId() == null) {
+                continue;
+            }
+            if (readingArticleRepository.findById(row.articleId()).isEmpty()) {
+                continue;
+            }
+            int percent = row.scrollPercent() == null ? 0
+                    : Math.max(0, Math.min(100, row.scrollPercent()));
+            ReadingProgress progress = readingProgressRepository
+                    .findByUserIdAndArticleId(userId, row.articleId())
+                    .orElseGet(() -> {
+                        ReadingProgress created = new ReadingProgress();
+                        created.setUserId(userId);
+                        created.setArticleId(row.articleId());
+                        return created;
+                    });
+            progress.setScrollPercent(percent);
+            progress = readingProgressRepository.saveAndFlush(progress);
+            out.add(new SyncDtos.ReadingProgressRow(progress.getArticleId(),
+                    progress.getScrollPercent(), progress.getUpdatedAt(),
+                    valueOrZero(progress.getDeleted())));
+        }
+        return new SyncDtos.PushReadingProgressResponse(out);
+    }
+
+    /**
+     * 阅读完成同步：复用网页端 complete 的判分、阅读流水与进度重置逻辑，
+     * 并把服务端会话行回写给 App 替换本地临时记录。
+     */
+    @Transactional
+    public SyncDtos.PushReadingSessionsResponse pushReadingSessions(Long userId,
+                                                                     SyncDtos.PushReadingSessionsRequest request) {
+        List<SyncDtos.PushReadingSessionRequest> incoming = request == null || request.sessions() == null
+                ? List.of() : request.sessions();
+        List<SyncDtos.PushReadingSessionResult> results = new ArrayList<>();
+        for (SyncDtos.PushReadingSessionRequest item : incoming) {
+            if (item == null || item.articleId() == null) {
+                continue;
+            }
+            int minutes = item.minutes() == null ? 1 : Math.max(1, Math.min(240, item.minutes()));
+            List<ReadingDtos.AnswerDto> answers = item.answers() == null ? List.of()
+                    : item.answers().stream()
+                    .filter(answer -> answer != null && answer.questionId() != null)
+                    .map(answer -> new ReadingDtos.AnswerDto(answer.questionId(),
+                            truncate(answer.answer() == null ? "" : answer.answer(), 2000)))
+                    .toList();
+            if (answers.isEmpty()) {
+                // App 端不提供阅读理解作答：仅记录阅读完成，不产生 0 分答题流水。
+                ReadingSession session = readingService.recordReadingOnly(
+                        userId, item.articleId(), minutes);
+                results.add(new SyncDtos.PushReadingSessionResult(
+                        item.localId(), toReadingSessionRow(session),
+                        0, 0, 100.0, "阅读已记录。"));
+                continue;
+            }
+            ReadingService.CompleteOutcome outcome = readingService.completeWithOutcome(
+                    userId, item.articleId(),
+                    new ReadingDtos.CompleteRequest(minutes, answers));
+            ReadingSession session = outcome.session();
+            ReadingDtos.CompleteResponse response = outcome.response();
+            results.add(new SyncDtos.PushReadingSessionResult(
+                    item.localId(), toReadingSessionRow(session),
+                    response.total(), response.correct(), response.score(), response.message()));
+        }
+        return new SyncDtos.PushReadingSessionsResponse(results);
+    }
+
+    private static String normalizeNoteText(String value) {
+        if (value == null) {
+            return "";
+        }
+        return WHITESPACE.matcher(value.trim()).replaceAll(" ");
+    }
+
+    private static String sha256(String text) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm missing", ex);
+        }
     }
 
     /**
@@ -363,6 +695,11 @@ public class SyncService {
         return trimmed.length() <= maxChars ? trimmed : trimmed.substring(0, maxChars);
     }
 
+    private static String trimToNull(String value, int maxChars) {
+        String clamped = truncate(value, maxChars);
+        return clamped == null || clamped.isBlank() ? null : clamped;
+    }
+
     /**
      * One offline sitting pushed from the phone: rebuild the attempt with
      * {@code startedAt = now - elapsedSeconds} (immune to clock skew), then let
@@ -380,13 +717,19 @@ public class SyncService {
             elapsed = 0;
         }
         ExamPaper paper = paperService.requirePaper(userId, request.paperId());
-        ExamAttempt attempt = new ExamAttempt();
-        attempt.setUserId(userId);
-        attempt.setExamPaperId(paper.getId());
-        attempt.setStatus(ExamAttempt.STATUS_IN_PROGRESS);
-        attempt.setStartedAt(Instant.now().minusSeconds(elapsed));
-        attempt.setTotalScore(paper.getTotalScore());
-        attemptRepository.save(attempt);
+        String mode = resolvePushMode(request.mode());
+        ExamAttempt attempt = ExamAttempt.MODE_PRACTICE.equals(mode)
+                ? findInProgressPractice(userId, paper.getId()) : null;
+        if (attempt == null) {
+            attempt = new ExamAttempt();
+            attempt.setUserId(userId);
+            attempt.setExamPaperId(paper.getId());
+            attempt.setMode(mode);
+            attempt.setStatus(ExamAttempt.STATUS_IN_PROGRESS);
+            attempt.setStartedAt(Instant.now().minusSeconds(elapsed));
+            attempt.setTotalScore(paper.getTotalScore());
+            attemptRepository.save(attempt);
+        }
 
         ExamApiDtos.SubmitResponse response = gradingService.submit(userId, attempt.getId(),
                 new ExamApiDtos.SubmitRequest(request.answers()));
@@ -394,6 +737,101 @@ public class SyncService {
                 response.attemptId(), response.paperId(), response.paperName(), response.tagLabel(),
                 response.status(), response.score(), response.totalScore(), response.overtime(),
                 response.elapsedSeconds(), response.submittedAt());
+    }
+
+
+    /**
+     * App 上传练习备份：复用（没有则创建）该试卷进行中的练习 attempt，保存答案与题序；
+     * 与网页端 start(PRACTICE) 读的是同一份 progress_json，因此两端可以互相续做。
+     */
+    @Transactional
+    public SyncDtos.PushPracticeResponse pushPractice(Long userId, SyncDtos.PushPracticeRequest request) {
+        if (request == null || request.paperId() == null) {
+            throw ApiException.badRequest("SYNC_PAPER_REQUIRED", "缺少试卷 id");
+        }
+        List<ExamApiDtos.AnswerItem> answers = request.answers() == null
+                ? List.of() : request.answers();
+        int lastIndex = request.lastQuestionIndex() == null ? 0
+                : Math.max(0, request.lastQuestionIndex());
+        ExamApiDtos.StartResponse started = paperService.start(
+                userId, request.paperId(), ExamAttempt.MODE_PRACTICE);
+        paperService.saveProgress(userId, started.attemptId(),
+                new ExamApiDtos.SaveProgressRequest(answers, lastIndex));
+        // 确保 @PreUpdate 的 updatedAt 已写回，响应里的时间戳与后续 pull 一致。
+        attemptRepository.flush();
+        ExamAttempt attempt = attemptRepository
+                .findByIdAndUserIdAndDeleted(started.attemptId(), userId, 0)
+                .orElseThrow(() -> ApiException.notFound("EXAM_ATTEMPT_NOT_FOUND", "作答记录不存在"));
+        return new SyncDtos.PushPracticeResponse(attempt.getId(), attempt.getExamPaperId(),
+                attempt.getUpdatedAt(), practiceProgress(attempt));
+    }
+
+    private ExamAttempt findInProgressPractice(Long userId, Long paperId) {
+        return attemptRepository
+                .findByExamPaperIdAndUserIdAndDeletedOrderByStartedAtDesc(paperId, userId, 0)
+                .stream()
+                .filter(attempt -> ExamAttempt.MODE_PRACTICE.equals(modeOf(attempt)))
+                .filter(attempt -> ExamAttempt.STATUS_IN_PROGRESS.equals(attempt.getStatus()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** 读出练习 attempt 的进度 JSON；仅未提交的练习 attempt 下发。 */
+    private SyncDtos.PracticeProgressRow practiceProgress(ExamAttempt attempt) {
+        if (attempt == null || valueOrZero(attempt.getDeleted()) == 1) {
+            return null;
+        }
+        if (!ExamAttempt.MODE_PRACTICE.equals(modeOf(attempt))
+                || !ExamAttempt.STATUS_IN_PROGRESS.equals(attempt.getStatus())) {
+            return null;
+        }
+        String json = attempt.getProgressJson();
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(json);
+            List<ExamApiDtos.AnswerItem> answers = new ArrayList<>();
+            JsonNode items = root.path("answers");
+            if (items.isArray()) {
+                for (JsonNode item : items) {
+                    if (item == null || item.isNull()) {
+                        continue;
+                    }
+                    JsonNode qid = item.path("questionId");
+                    if (qid.isMissingNode() || qid.isNull()) {
+                        continue;
+                    }
+                    String answer = item.path("answer").isTextual()
+                            ? item.path("answer").asText() : "";
+                    boolean skipped = item.path("skipped").asBoolean(false);
+                    answers.add(new ExamApiDtos.AnswerItem(
+                            qid.asLong(), skipped ? "" : answer, skipped));
+                }
+            }
+            int lastIndex = Math.max(0, root.path("lastQuestionIndex").asInt(0));
+            return new SyncDtos.PracticeProgressRow(answers, lastIndex);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static String modeOf(ExamAttempt attempt) {
+        return ExamAttempt.MODE_PRACTICE.equals(attempt.getMode())
+                ? ExamAttempt.MODE_PRACTICE : ExamAttempt.MODE_EXAM;
+    }
+
+    private static String resolvePushMode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return ExamAttempt.MODE_EXAM;
+        }
+        String mode = raw.trim().toUpperCase(Locale.ROOT);
+        return switch (mode) {
+            case ExamAttempt.MODE_PRACTICE -> ExamAttempt.MODE_PRACTICE;
+            case ExamAttempt.MODE_EXAM -> ExamAttempt.MODE_EXAM;
+            default -> throw ApiException.badRequest(
+                    "SYNC_MODE_INVALID", "做题模式无效，仅支持练习或考试");
+        };
     }
 
     /** Path of the offline dictionary file streamed to the client. */

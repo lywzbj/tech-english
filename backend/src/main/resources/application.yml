@@ -8,7 +8,7 @@ spring:
   # Default runtime database: SQLite file, no server to install.
   # Switch to MySQL with: --spring.profiles.active=mysql (see application-mysql.yml).
   datasource:
-    url: ${DB_URL:jdbc:sqlite:${SQLITE_PATH:./data/tech-english.db}?foreign_keys=on&journal_mode=WAL&busy_timeout=5000}
+    url: ${DB_URL:jdbc:sqlite:${SQLITE_PATH:./data/tech-english.db}?foreign_keys=on&journal_mode=WAL&busy_timeout=10000}
     driver-class-name: ${DB_DRIVER:org.sqlite.JDBC}
     username: ${DB_USERNAME:}
     password: ${DB_PASSWORD:}

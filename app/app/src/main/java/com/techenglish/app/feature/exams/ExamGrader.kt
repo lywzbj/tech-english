@@ -62,9 +62,11 @@ object ExamGrader {
         runCatching { json.decodeFromString<List<SubQuestion>>(subQuestionsJson ?: "[]") }
             .getOrElse { emptyList() }
 
-    /** 复合题用户答案编码：小题答案数组的 JSON 串（与前端 encodeCompositeAnswers 一致）。 */
-    fun encodeCompositeAnswers(answers: List<String>): String =
-        json.encodeToString(answers.map { it.ifBlank { "" } })
+    /** 复合题用户答案编码：小题答案数组的 JSON 串；全部未答时存空串（与前端一致）。 */
+    fun encodeCompositeAnswers(answers: List<String>): String {
+        val cleaned = answers.map { it.ifBlank { "" } }
+        return if (cleaned.any { it.isNotBlank() }) json.encodeToString(cleaned) else ""
+    }
 
     fun decodeCompositeAnswers(answer: String?, expected: Int): List<String> {
         val out = MutableList(expected) { "" }
@@ -81,7 +83,22 @@ object ExamGrader {
         return out
     }
 
-    /** 判一道题。 */
+    /** 题目是否已作答或已标记不会做（交卷前校验用）。 */
+    fun isResolved(
+        type: String,
+        subQuestionsJson: String?,
+        given: String?,
+        skipped: Boolean,
+    ): Boolean {
+        if (skipped) return true
+        if (isComposite(type)) {
+            val subs = parseSubQuestions(subQuestionsJson)
+            return decodeCompositeAnswers(given, subs.size).any { it.isNotBlank() }
+        }
+        return !given.isNullOrBlank()
+    }
+
+    /** 判一道题；skipped=true 时按练习模式「不会做」按错题/0 分处理。 */
     fun grade(
         type: String,
         optionsJson: String?,
@@ -89,10 +106,32 @@ object ExamGrader {
         given: String,
         maxScore: Double,
         subQuestionsJson: String? = null,
+        skipped: Boolean = false,
     ): Graded {
         val bankAnswer = answer.orEmpty()
         if (isComposite(type)) {
-            return gradeComposite(type, subQuestionsJson, given, maxScore)
+            return gradeComposite(type, subQuestionsJson, if (skipped) "" else given, maxScore)
+        }
+        if (skipped) {
+            return if (isSubjective(type)) {
+                Graded(
+                    score = 0.0,
+                    maxScore = maxScore,
+                    correct = false,
+                    judgedBy = "AI",
+                    feedback = "已标记不会做，本题按 0 分计。",
+                    pending = false,
+                )
+            } else {
+                Graded(
+                    score = 0.0,
+                    maxScore = maxScore,
+                    correct = false,
+                    judgedBy = "RULE",
+                    feedback = "已标记不会做，本题按错题计。",
+                    pending = false,
+                )
+            }
         }
         if (isSubjective(type)) {
             return Graded(

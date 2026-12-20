@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,7 +36,6 @@ import com.techenglish.app.core.ui.Eyebrow
 import com.techenglish.app.core.ui.PillTone
 import com.techenglish.app.core.ui.TechCard
 import com.techenglish.app.core.ui.TechPill
-import com.techenglish.app.feature.auth.PrimaryButton
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -109,21 +110,32 @@ fun ExamDetailScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "限时 ${paper.durationMinutes} 分钟 · 判分在本机完成",
-                            style = TechTypography.mono.copy(fontSize = 11.sp),
+                            "练习不限时、自动保存进度；考试限时 ${paper.durationMinutes} 分钟，超时自动交卷。",
+                            style = TechTypography.mono.copy(fontSize = 11.sp, lineHeight = 16.sp),
                             color = Tech.colors.muted,
                         )
                         Spacer(Modifier.height(16.dp))
-                        PrimaryButton(
-                            text = "开始做题",
-                            enabled = state.detailQuestionCount > 0,
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            vm.startPractice(paperId)
+                            DetailActionButton(
+                                text = "练习",
+                                filled = false,
+                                enabled = state.detailQuestionCount > 0,
+                                modifier = Modifier.weight(1f),
+                            ) { vm.startSitting(paperId, EXAM_MODE_PRACTICE) }
+                            DetailActionButton(
+                                text = "考试",
+                                filled = true,
+                                enabled = state.detailQuestionCount > 0,
+                                modifier = Modifier.weight(1f),
+                            ) { vm.startSitting(paperId, EXAM_MODE_EXAM) }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "登录后可将本机成绩同步到账号历史；未登录成绩仅保存在本机。",
-                            style = TechTypography.mono.copy(fontSize = 10.sp),
+                            "判分在本机完成；登录后可同步账号历史与 AI 主观题评分，未登录成绩仅保存在本机。",
+                            style = TechTypography.mono.copy(fontSize = 10.sp, lineHeight = 15.sp),
                             color = Tech.colors.faint,
                         )
                     }
@@ -178,12 +190,17 @@ private fun AttemptRow(attempt: AttemptEntity, onClick: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                formatAttemptTime(attempt.startedAt),
+                formatAttemptTime(attempt.submittedAt ?: attempt.startedAt),
                 style = TechTypography.mono.copy(fontSize = 12.sp),
                 color = Tech.colors.ink,
                 modifier = Modifier.weight(1f),
             )
+            TechPill(
+                if (attempt.mode == EXAM_MODE_PRACTICE) "练习" else "考试",
+                tone = if (attempt.mode == EXAM_MODE_PRACTICE) PillTone.GREEN else PillTone.BLUE,
+            )
             if (attempt.overtime == 1) {
+                Spacer(Modifier.width(6.dp))
                 TechPill("超时", tone = PillTone.AMBER)
             }
         }
@@ -196,7 +213,7 @@ private fun AttemptRow(attempt: AttemptEntity, onClick: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                "用时 ${formatAttemptElapsed(attempt.elapsedSeconds ?: 0)}",
+                attempt.elapsedSeconds?.let { "用时 ${formatAttemptElapsed(it)}" } ?: "不限时",
                 style = TechTypography.mono.copy(fontSize = 11.sp),
                 color = Tech.colors.muted,
             )
@@ -222,4 +239,38 @@ private fun formatAttemptElapsed(seconds: Int): String {
     val m = seconds / 60
     val s = seconds % 60
     return if (m > 0) "${m} 分 ${s} 秒" else "${s} 秒"
+}
+
+@Composable
+private fun DetailActionButton(
+    text: String,
+    filled: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .background(
+                when {
+                    !enabled -> Tech.colors.surface3
+                    filled -> Tech.colors.greenSolid
+                    else -> Tech.colors.greenSoft
+                },
+                TechShapes.sm,
+            )
+            .then(if (enabled) Modifier.clickable { onClick() } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = when {
+                !enabled -> Tech.colors.muted
+                filled -> Color.White
+                else -> Tech.colors.green
+            },
+            style = TechTypography.body.copy(fontWeight = FontWeight.SemiBold),
+        )
+    }
 }

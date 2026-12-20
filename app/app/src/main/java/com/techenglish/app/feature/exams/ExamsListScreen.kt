@@ -22,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +50,12 @@ fun ExamsRoute(
 
     when {
         state.result != null -> {
-            ExamResultScreen(result = state.result!!, onClose = { vm.closeResult() })
+            val result = state.result!!
+            ExamResultScreen(
+                result = result,
+                onClose = { vm.closeResult() },
+                onRetry = { vm.restartSitting(result.paperId, result.mode) },
+            )
         }
         state.session != null -> {
             ExamPracticeScreen(
@@ -110,7 +116,11 @@ fun ExamsRoute(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(papers, key = { it.id }) { paper ->
-                            PaperRow(paper, onClick = { vm.openDetail(paper.id) })
+                            PaperRow(
+                                paper = paper,
+                                onClick = { vm.openDetail(paper.id) },
+                                onStart = { mode -> vm.startSitting(paper.id, mode) },
+                            )
                         }
                     }
                 }
@@ -120,7 +130,7 @@ fun ExamsRoute(
 }
 
 @Composable
-private fun PaperRow(paper: PaperWithStats, onClick: () -> Unit) {
+private fun PaperRow(paper: PaperWithStats, onClick: () -> Unit, onStart: (String) -> Unit) {
     TechCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier
@@ -149,7 +159,59 @@ private fun PaperRow(paper: PaperWithStats, onClick: () -> Unit) {
                     paper.bestScore?.let { Meta("最佳 ${trimDouble(it)}") }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PaperActionButton(
+                    text = "练习",
+                    filled = false,
+                    enabled = paper.questionCount > 0,
+                    modifier = Modifier.weight(1f),
+                ) { onStart(EXAM_MODE_PRACTICE) }
+                PaperActionButton(
+                    text = "考试",
+                    filled = true,
+                    enabled = paper.questionCount > 0,
+                    modifier = Modifier.weight(1f),
+                ) { onStart(EXAM_MODE_EXAM) }
+            }
         }
+    }
+}
+
+@Composable
+private fun PaperActionButton(
+    text: String,
+    filled: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .background(
+                when {
+                    !enabled -> Tech.colors.surface3
+                    filled -> Tech.colors.greenSolid
+                    else -> Tech.colors.greenSoft
+                },
+                TechShapes.sm,
+            )
+            .then(if (enabled) Modifier.clickable { onClick() } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = TechTypography.body.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            color = when {
+                !enabled -> Tech.colors.muted
+                filled -> Color.White
+                else -> Tech.colors.green
+            },
+        )
     }
 }
 

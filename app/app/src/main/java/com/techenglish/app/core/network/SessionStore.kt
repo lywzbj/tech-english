@@ -27,6 +27,7 @@ class SessionStore(private val context: Context) {
     private val syncCursorKey = stringPreferencesKey("sync_cursor")
     private val contentCursorKey = stringPreferencesKey("content_cursor")
     private val contentSyncedKey = booleanPreferencesKey("content_synced")
+    private val readingSyncedKey = booleanPreferencesKey("reading_synced")
     private val youdaoVersionKey = stringPreferencesKey("youdao_version")
 
     suspend fun saveRefreshCookie(value: String, expiresAtMillis: Long) {
@@ -108,6 +109,17 @@ class SessionStore(private val context: Context) {
 
     suspend fun saveContentSynced(synced: Boolean) {
         context.sessionDataStore.edit { it[contentSyncedKey] = synced }
+    }
+
+    /**
+     * 阅读实验室数据是否已做过一次全量基线同步。阅读同步是后加入的功能，
+     * 旧安装的内容/个人游标已推进到历史文章与阅读数据之后，必须强制全量补一次。
+     */
+    suspend fun readingSynced(): Boolean =
+        context.sessionDataStore.data.map { it[readingSyncedKey] ?: false }.first()
+
+    suspend fun saveReadingSynced(synced: Boolean) {
+        context.sessionDataStore.edit { it[readingSyncedKey] = synced }
     }
 
     suspend fun youdaoVersion(): String? =
