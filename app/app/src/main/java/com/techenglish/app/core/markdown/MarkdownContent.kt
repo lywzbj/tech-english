@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -30,12 +35,15 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.techenglish.app.core.theme.Tech
 import com.techenglish.app.core.theme.TechShapes
 import com.techenglish.app.core.theme.TechTypography
 import org.commonmark.ext.gfm.tables.TableBlock
+import org.commonmark.ext.gfm.tables.TableBody
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableHead
 import org.commonmark.ext.gfm.tables.TableRow
@@ -46,6 +54,7 @@ import org.commonmark.node.Code
 import org.commonmark.node.Document
 import org.commonmark.node.Emphasis
 import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.IndentedCodeBlock
@@ -62,7 +71,8 @@ import org.commonmark.parser.Parser
 
 /**
  * Markdown → Compose 渲染器（讲义正文 / 试卷材料块 / 解析共用），
- * 对应前端 .prose 排版：标题衬线加粗、blockquote 左绿边、代码块 mono 底色。
+ * 对应前端 .prose 排版：标题衬线加粗、blockquote 左绿边、代码块 mono 底色，
+ * 表格完整渲染表头与主体、斑马纹、竖线分隔，宽表支持横向滚动。
  */
 object MarkdownParser {
     private val parser: Parser = Parser.builder()
@@ -88,6 +98,9 @@ fun extractToc(markdown: String): List<TocEntry> {
     }
     return out
 }
+
+/** 正文统一行高（15sp / 27sp ≈ 1.8，贴近前端 .prose line-height 1.8）。 */
+private val ReadingBody = TechTypography.body.copy(lineHeight = 27.sp)
 
 /** 渲染整篇 markdown；highlightAnchor 命中的标题加绿底（TOC 跳转反馈）。 */
 @Composable
@@ -123,9 +136,20 @@ fun MarkdownContent(
             requesters[highlightAnchor]?.bringIntoView()
         }
     }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = modifier) {
         var headingCounter = 0
-        blocks.forEach { node ->
+        blocks.forEachIndexed { index, node ->
+            // 标题前留更大段距，正文块之间 12dp，接近网页 .prose 的阅读节奏。
+            val topGap = when {
+                index == 0 -> 0.dp
+                node is Heading -> when (node.level) {
+                    1, 2 -> 20.dp
+                    3 -> 16.dp
+                    else -> 12.dp
+                }
+                else -> 12.dp
+            }
+            if (topGap > 0.dp) Spacer(Modifier.height(topGap))
             if (node is Heading) {
                 headingCounter++
                 val anchor = "heading-$headingCounter"
@@ -149,7 +173,7 @@ private fun RenderBlock(
 ) {
     when (node) {
         is Heading -> HeadingBlock(node, highlight, requester)
-        is Paragraph -> InlineText(node, TechTypography.body.copy(lineHeight = 26.sp))
+        is Paragraph -> InlineText(node, ReadingBody)
         is BulletList -> ListBlock(node, ordered = false)
         is OrderedList -> ListBlock(node, ordered = true)
         is BlockQuote -> BlockQuoteBlock(node)
@@ -157,7 +181,7 @@ private fun RenderBlock(
         is IndentedCodeBlock -> CodeBlock(node.literal)
         is ThematicBreak -> HorizontalDivider(color = Tech.colors.line)
         is TableBlock -> TableComposable(node)
-        else -> InlineText(node, TechTypography.body)
+        else -> InlineText(node, ReadingBody)
     }
 }
 
@@ -168,10 +192,22 @@ private fun HeadingBlock(
     requester: BringIntoViewRequester?,
 ) {
     val style = when (node.level) {
-        1 -> TechTypography.pageTitle
-        2 -> TechTypography.pageTitle.copy(fontSize = 24.sp, lineHeight = 32.sp)
-        3 -> TechTypography.body.copy(fontSize = 19.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-        else -> TechTypography.body.copy(fontWeight = FontWeight.Bold)
+        1 -> TechTypography.pageTitle.copy(fontSize = 28.sp, lineHeight = 36.sp)
+        2 -> TechTypography.pageTitle.copy(
+            fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold,
+        )
+        3 -> ReadingBody.copy(
+            fontFamily = TechTypography.fontReading,
+            fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
+        )
+        4 -> ReadingBody.copy(
+            fontFamily = TechTypography.fontReading,
+            fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+        )
+        else -> ReadingBody.copy(
+            fontFamily = TechTypography.fontReading,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
     val text = textOf(node)
     Box(
@@ -201,6 +237,7 @@ private fun InlineText(node: Node, base: TechTextStyle) {
     val annotated = buildAnnotated(node, base, Tech.colors.surface3)
     Text(
         text = annotated,
+        style = base,
         color = Tech.colors.inkSoft,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -219,24 +256,35 @@ private fun ListBlock(node: Node, ordered: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEachIndexed { index, item ->
             if (item is ListItem) {
-                Row {
+                Row(Modifier.fillMaxWidth()) {
                     Text(
                         if (ordered) "${index + 1}." else "•",
-                        style = TechTypography.mono,
+                        style = TechTypography.body.copy(
+                            fontFamily = if (ordered) TechTypography.fontMono else TechTypography.fontUi,
+                            fontSize = if (ordered) 13.sp else 15.sp,
+                            lineHeight = 27.sp,
+                            fontWeight = if (ordered) FontWeight.Medium else FontWeight.Bold,
+                        ),
                         color = Tech.colors.green,
-                        modifier = Modifier.width(28.dp),
+                        modifier = Modifier.width(24.dp),
                     )
-                    Column(Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         var inner: Node? = item.firstChild
                         while (inner != null) {
                             val innerNode = inner
                             inner = inner.next
                             when (innerNode) {
-                                is Paragraph -> InlineText(innerNode, TechTypography.body)
+                                is Paragraph -> InlineText(innerNode, ReadingBody)
                                 is BulletList -> ListBlock(innerNode, ordered = false)
                                 is OrderedList -> ListBlock(innerNode, ordered = true)
+                                is BlockQuote -> BlockQuoteBlock(innerNode)
+                                is TableBlock -> TableComposable(innerNode)
+                                is Heading -> HeadingBlock(innerNode, false, null)
                                 else -> if (textOf(innerNode).isNotBlank()) {
-                                    InlineText(innerNode, TechTypography.body)
+                                    InlineText(innerNode, ReadingBody)
                                 }
                             }
                         }
@@ -247,14 +295,14 @@ private fun ListBlock(node: Node, ordered: Boolean) {
     }
 }
 
-/** 引用块：左 3px 绿边 + soft 底，完整渲染块内正文/列表/表格。 */
+/** 引用块：左 3px 绿边 + surface2 底，完整渲染块内正文/列表/表格。 */
 @Composable
 private fun BlockQuoteBlock(node: Node) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .background(Tech.colors.greenSoft, TechShapes.sm),
+            .background(Tech.colors.surface2, TechShapes.sm),
     ) {
         Box(
             Modifier
@@ -265,7 +313,7 @@ private fun BlockQuoteBlock(node: Node) {
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             var child = node.firstChild
@@ -283,85 +331,202 @@ private fun CodeBlock(literal: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(TechShapes.sm)
             .background(Tech.colors.surface3, TechShapes.sm),
     ) {
         Text(
             literal.trimEnd(),
             style = TechTypography.mono.copy(fontSize = 13.sp, lineHeight = 20.sp),
             color = Tech.colors.inkSoft,
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(14.dp),
         )
     }
 }
 
-@Composable
-private fun TableComposable(node: TableBlock) {
-    val rows = ArrayList<TableRow>()
+// ---- 表格 ----
+
+private data class TableData(
+    val rows: List<List<TableCell?>>,
+    val headerRowCount: Int,
+    val colCount: Int,
+    val weights: List<Float>,
+)
+
+private fun collectTableRows(parent: Node, into: MutableList<TableRow>) {
+    var child = parent.firstChild
+    while (child != null) {
+        if (child is TableRow) into.add(child)
+        child = child.next
+    }
+}
+
+private fun rowCells(row: TableRow): List<TableCell> {
+    val cells = ArrayList<TableCell>()
+    var child = row.firstChild
+    while (child != null) {
+        if (child is TableCell) cells.add(child)
+        child = child.next
+    }
+    return cells
+}
+
+private fun readTable(node: TableBlock): TableData {
+    val headRows = ArrayList<TableRow>()
+    val bodyRows = ArrayList<TableRow>()
     var child = node.firstChild
     while (child != null) {
         when (child) {
-            is TableHead -> {
-                var row = child.firstChild
-                while (row != null) {
-                    if (row is TableRow) rows.add(row)
-                    row = row.next
-                }
-            }
-            is TableRow -> rows.add(child)
+            // GFM 表格主体在 TableBody 里，必须拆开收集，否则只剩表头。
+            is TableHead -> collectTableRows(child, headRows)
+            is TableBody -> collectTableRows(child, bodyRows)
+            is TableRow -> bodyRows.add(child)
         }
         child = child.next
     }
-    if (rows.isEmpty()) return
-
-    val maxCols = rows.maxOf { row ->
-        var count = 0
-        var cell = row.firstChild
-        while (cell != null) {
-            if (cell is TableCell) count++
-            cell = cell.next
+    val rawRows = (headRows + bodyRows).map(::rowCells)
+    val colCount = rawRows.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
+    val rows = rawRows.map { cells -> List(colCount) { index -> cells.getOrNull(index) } }
+    val weights = (0 until colCount).map { col ->
+        var maxUnits = 6
+        rows.forEach { row ->
+            val cell = row[col] ?: return@forEach
+            val units = displayUnits(textOf(cell))
+            if (units > maxUnits) maxUnits = units
         }
-        count
-    }.coerceAtLeast(1)
-    // 3 列内按可用宽度铺满；列数更多时固定列宽并横向滚动，避免挤成一列字。
-    val cellWidth = if (maxCols <= 3) 100.dp else 96.dp
-    val scrollState = rememberScrollState()
-    val header = node.firstChild is TableHead
+        maxUnits.coerceIn(8, 56).toFloat()
+    }
+    return TableData(rows, headRows.size, colCount, weights)
+}
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Tech.colors.surface, TechShapes.sm)
-            .border(1.dp, Tech.colors.line, TechShapes.sm)
-            .horizontalScroll(scrollState),
-    ) {
-        rows.forEachIndexed { rowIndex, row ->
-            val isHeader = header && rowIndex == 0
-            Row(
-                modifier = Modifier.background(
-                    if (isHeader) Tech.colors.surface2 else Color.Transparent
-                ),
+/** 粗略估算文本显示宽度：CJK/全角字符按 2 个单位，ASCII 按 1 个单位。 */
+private fun displayUnits(text: String): Int {
+    var units = 0
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        i += Character.charCount(cp)
+        units += when {
+            Character.isWhitespace(cp) -> 1
+            cp >= 0x2E80 -> 2
+            else -> 1
+        }
+    }
+    return units
+}
+
+@Composable
+private fun TableComposable(node: TableBlock) {
+    val table = remember(node) { readTable(node) }
+    if (table.rows.isEmpty()) return
+    val c = Tech.colors
+    val scrollState = rememberScrollState()
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val available = maxWidth
+        val colCount = table.colCount
+        val totalWeight = table.weights.sum().coerceAtLeast(1f)
+        // 列少时按可用宽度铺满并自动分配列宽；列多或屏幕太窄时改为逐列定宽横向滚动，
+        // 避免把每列挤成两三个字一行。
+        val minCol = 76.dp
+        val fit = available >= minCol * colCount.toFloat()
+        val colWidths: List<Dp>
+        val tableWidth: Dp
+        if (fit) {
+            val extra = available - minCol * colCount.toFloat()
+            colWidths = table.weights.map { weight ->
+                minCol + extra * (weight / totalWeight)
+            }
+            tableWidth = available
+        } else {
+            colWidths = table.weights.map { weight ->
+                (20.dp + (weight * 6.2f).dp).coerceIn(84.dp, 200.dp)
+            }
+            tableWidth = colWidths.fold(0.dp) { acc, width -> acc + width }
+        }
+        val scrollable = tableWidth > available
+        val cellStyle = TechTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp)
+
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(TechShapes.sm)
+                    .background(c.surface, TechShapes.sm)
+                    .border(1.dp, c.line, TechShapes.sm),
             ) {
-                var cell = row.firstChild
-                while (cell != null) {
-                    if (cell is TableCell) {
-                        val style = TechTypography.body.copy(
-                            lineHeight = 22.sp,
-                            fontWeight = if (isHeader) FontWeight.SemiBold else null,
-                        )
-                        Text(
-                            text = buildAnnotated(cell, style, Tech.colors.surface3),
-                            style = style,
-                            color = Tech.colors.inkSoft,
+                Column(Modifier.horizontalScroll(scrollState)) {
+                    table.rows.forEachIndexed { rowIndex, row ->
+                        val isHeader = rowIndex < table.headerRowCount
+                        val bodyIndex = rowIndex - table.headerRowCount
+                        val rowBackground = when {
+                            isHeader -> c.surface2
+                            bodyIndex >= 0 && bodyIndex % 2 == 1 -> c.surface2
+                            else -> c.surface
+                        }
+                        Row(
                             modifier = Modifier
-                                .width(cellWidth)
-                                .padding(10.dp),
-                        )
+                                .width(tableWidth)
+                                .height(IntrinsicSize.Min)
+                                .background(rowBackground),
+                        ) {
+                            colWidths.forEachIndexed { colIndex, colWidth ->
+                                val cell = row.getOrNull(colIndex)
+                                val textAlign = when (cell?.alignment) {
+                                    TableCell.Alignment.CENTER -> TextAlign.Center
+                                    TableCell.Alignment.RIGHT -> TextAlign.End
+                                    else -> TextAlign.Start
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .width(colWidth)
+                                        .fillMaxHeight()
+                                        .drawBehind {
+                                            if (colIndex < colCount - 1) {
+                                                val stroke = 1.dp.toPx()
+                                                drawRect(
+                                                    color = c.line,
+                                                    topLeft = Offset(size.width - stroke, 0f),
+                                                    size = Size(stroke, size.height),
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                                ) {
+                                    if (cell != null) {
+                                        Text(
+                                            text = buildAnnotated(cell, cellStyle, c.surface3),
+                                            style = cellStyle.copy(
+                                                fontWeight = if (isHeader) {
+                                                    FontWeight.SemiBold
+                                                } else {
+                                                    FontWeight.Normal
+                                                },
+                                            ),
+                                            color = if (isHeader) c.ink else c.inkSoft,
+                                            textAlign = textAlign,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (rowIndex < table.rows.lastIndex) {
+                            HorizontalDivider(color = c.line, thickness = 0.5.dp)
+                        }
                     }
-                    cell = cell.next
                 }
             }
-            if (rowIndex < rows.lastIndex) {
-                HorizontalDivider(color = Tech.colors.line, thickness = 0.5.dp)
+            if (scrollable) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "左右滑动查看完整表格 →",
+                    style = TechTypography.body.copy(fontSize = 11.sp, lineHeight = 16.sp),
+                    color = c.faint,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -378,6 +543,7 @@ private fun AnnotatedString.Builder.appendInline(node: Node, base: TechTextStyle
     when (node) {
         is Text -> append(node.literal)
         is SoftLineBreak -> append(' ')
+        is HardLineBreak -> append('\n')
         is Code -> {
             pushStyle(
                 SpanStyle(
@@ -402,7 +568,10 @@ private fun AnnotatedString.Builder.appendInline(node: Node, base: TechTextStyle
             // 讲义暂不内嵌外链点击，保留链接文字即可。
             if (node.firstChild != null) appendChildren(node, base, codeBg) else append(node.destination)
         }
-        is HtmlInline -> append(node.literal)
+        is HtmlInline -> if (node.literal.equals("<br>", ignoreCase = true) ||
+            node.literal.equals("<br/>", ignoreCase = true) ||
+            node.literal.equals("<br />", ignoreCase = true)
+        ) append('\n') else append(node.literal)
         else -> appendChildren(node, base, codeBg)
     }
 }
@@ -423,6 +592,7 @@ internal fun textOf(node: Node): String {
             is Text -> sb.append(child.literal)
             is Code -> sb.append(child.literal)
             is SoftLineBreak -> sb.append(' ')
+            is HardLineBreak -> sb.append('\n')
             is HtmlInline -> sb.append(child.literal)
             else -> sb.append(textOf(child))
         }

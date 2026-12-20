@@ -306,9 +306,9 @@ fun StudyScreen(
                 TechCard(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    Column(Modifier.padding(26.dp)) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp)) {
                         Eyebrow("KNOWLEDGE · 讲义")
                         Text(
                             node.name,
