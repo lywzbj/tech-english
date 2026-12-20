@@ -184,7 +184,10 @@ public class VocabularyService {
         if (existing.isPresent()) {
             VocabEntry entry = existing.get();
             boolean inDeck = userVocabRepository.findByUserIdAndVocabId(userId, entry.getId()).isPresent();
-            DictionaryData dict = hasDictionaryGap(entry) ? readDictionary(entry.getLemma()) : null;
+            // 已入库的词也要尽量带上在线词典的扩展信息（复习卡片、查词弹窗展示用）。
+            DictionaryDtos.Entry dictionaryEntry = findDictionaryEntry(entry.getLemma()).orElse(null);
+            DictionaryData dict = dictionaryEntry == null ? null : toDictionaryData(dictionaryEntry);
+            DictionaryExtras extras = DictionaryExtras.of(dictionaryEntry);
             return new VocabularyDtos.LookupResponse(
                     entry.getId(),
                     entry.getLemma(),
@@ -192,16 +195,23 @@ public class VocabularyService {
                     firstNonBlank(entry.getPhonetic(), dict == null ? "" : dict.phonetic()),
                     trimToEmpty(entry.getDefinitionEn()),
                     firstNonBlank(entry.getDefinitionZh(), dict == null ? "" : dict.definitionZh()),
+                    sensesOf(dictionaryEntry),
                     entry.getExampleEn(),
                     entry.getExampleZh(),
                     entry.getCategory(),
                     entry.getDomain(),
-                    inDeck
+                    inDeck,
+                    extras.provider(),
+                    extras.examTypes(),
+                    extras.wordForms(),
+                    extras.phrases(),
+                    extras.synonyms()
             );
         }
         DictionaryDtos.Entry dictionaryEntry = findDictionaryEntry(word)
                 .orElseThrow(() -> ApiException.notFound("WORD_NOT_FOUND", "词库中暂时没有这个词"));
         DictionaryData dict = toDictionaryData(dictionaryEntry);
+        DictionaryExtras extras = DictionaryExtras.of(dictionaryEntry);
         return new VocabularyDtos.LookupResponse(
                 null,
                 dictionaryEntry.word(),
@@ -209,11 +219,17 @@ public class VocabularyService {
                 dict.phonetic(),
                 "",
                 dict.definitionZh(),
+                sensesOf(dictionaryEntry),
                 null,
                 null,
                 "GENERAL",
                 DICTIONARY_DOMAIN,
-                false
+                false,
+                extras.provider(),
+                extras.examTypes(),
+                extras.wordForms(),
+                extras.phrases(),
+                extras.synonyms()
         );
     }
 
@@ -326,6 +342,13 @@ public class VocabularyService {
         return truncate(formatted, MAX_PHONETIC_CHARS);
     }
 
+    private static List<DictionaryDtos.Sense> sensesOf(DictionaryDtos.Entry entry) {
+        if (entry == null || entry.senses() == null) {
+            return List.of();
+        }
+        return entry.senses();
+    }
+
     private static boolean hasDictionaryGap(VocabEntry entry) {
         return isBlank(entry.getPos()) || isBlank(entry.getPhonetic()) || isBlank(entry.getDefinitionZh());
     }
@@ -353,6 +376,27 @@ public class VocabularyService {
     }
 
     private record DictionaryData(String pos, String definitionZh, String phonetic) {
+    }
+
+    private record DictionaryExtras(
+            String provider,
+            List<String> examTypes,
+            List<DictionaryDtos.WordForm> wordForms,
+            List<DictionaryDtos.Phrase> phrases,
+            List<DictionaryDtos.Synonym> synonyms
+    ) {
+
+        static DictionaryExtras of(DictionaryDtos.Entry entry) {
+            if (entry == null) {
+                return new DictionaryExtras("", List.of(), List.of(), List.of(), List.of());
+            }
+            return new DictionaryExtras(
+                    entry.provider() == null ? "" : entry.provider(),
+                    entry.examTypes() == null ? List.of() : entry.examTypes(),
+                    entry.wordForms() == null ? List.of() : entry.wordForms(),
+                    entry.phrases() == null ? List.of() : entry.phrases(),
+                    entry.synonyms() == null ? List.of() : entry.synonyms());
+        }
     }
 
     private VocabularyDtos.VocabCard toCard(UserVocab item, VocabEntry entry) {

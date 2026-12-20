@@ -51,7 +51,7 @@ const emit = defineEmits<{
 
 .answer-input :deep(.el-textarea__inner) {
   font-family: var(--font-reading);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: var(--answer-input-size);
+  line-height: var(--answer-input-line-height);
 }
 </style>

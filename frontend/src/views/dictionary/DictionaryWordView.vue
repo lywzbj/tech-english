@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { dictionaryApi } from '@/api'
+import DictionarySenses from '@/components/dictionary/DictionarySenses.vue'
 import { errorMessage } from '@/utils/error'
 import type { DictionaryEntry, DictionaryTag } from '@/types/api'
 
@@ -28,8 +29,6 @@ const tagOptions = computed(() => {
   return [...allTags.value, ...extra]
 })
 
-const POS_PATTERN = /^([a-zA-Z]+\.(?:\s*[&/,]\s*[a-zA-Z]+\.)*)\s+(.+)$/
-
 const directionLabel = computed(() => {
   const direction = entry.value?.direction
   if (direction === 'en2ch') return '英汉 · EN → ZH'
@@ -45,6 +44,18 @@ const languageLabel = computed(() => {
 })
 
 const isChineseHeadword = computed(() => entry.value?.direction === 'ch2en')
+
+const providerLabel = computed(() => {
+  const provider = entry.value?.provider
+  if (provider === 'youdao-online') return '有道在线词典'
+  if (provider === 'youdao-offline') return '有道离线词库'
+  return provider || '未知来源'
+})
+
+const examTypes = computed(() => entry.value?.examTypes ?? [])
+const wordForms = computed(() => entry.value?.wordForms ?? [])
+const phrases = computed(() => entry.value?.phrases ?? [])
+const synonyms = computed(() => entry.value?.synonyms ?? [])
 
 const phoneticCards = computed(() => {
   const value = entry.value
@@ -72,17 +83,6 @@ const phoneticCards = computed(() => {
   return []
 })
 
-const senseRows = computed(() =>
-  (entry.value?.senses ?? []).map((sense) => {
-    const match = POS_PATTERN.exec(sense.text.trim())
-    return {
-      index: sense.index,
-      pos: match ? match[1] : '',
-      body: match ? match[2] : sense.text,
-    }
-  }),
-)
-
 const metaRows = computed(() => {
   const value = entry.value
   if (!value) return []
@@ -94,13 +94,13 @@ const metaRows = computed(() => {
       label: isChineseHeadword.value ? '读音数量' : '音标数量',
       value: `${value.phonetics.length} 个`,
     },
-    { label: '数据来源', value: '有道离线词库' },
+    { label: '数据来源', value: providerLabel.value },
   ]
 })
 
 async function load() {
-  const id = Number(route.params.id)
-  if (!Number.isInteger(id) || id <= 0) {
+  const raw = String(route.params.word ?? '').trim()
+  if (!raw) {
     entry.value = null
     loading.value = false
     error.value = '链接无效，请回到查词页重新选择单词'
@@ -110,7 +110,12 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    entry.value = await dictionaryApi.word(id)
+    // 纯数字仍按旧的离线 id 读取；普通词头走在线优先的精确查询。
+    const legacyId = /^\d+$/.test(raw) ? Number(raw) : null
+    entry.value =
+      legacyId !== null && Number.isSafeInteger(legacyId) && legacyId > 0
+        ? await dictionaryApi.word(legacyId)
+        : await dictionaryApi.lookup(raw)
     document.title = `${entry.value.word} · 单词详情 · Tech English`
   } catch (err) {
     entry.value = null
@@ -119,7 +124,9 @@ async function load() {
     loading.value = false
   }
   // 标签加载失败不阻塞词条展示；下拉打开时会再拉一次全局标签。
-  loadTags(id)
+  if (entry.value) {
+    loadTags(entry.value.id)
+  }
 }
 
 async function loadTags(id: number) {
@@ -148,14 +155,15 @@ function startTagEdit() {
 /** 下拉收起/失焦时整组提交，回到展示态。 */
 async function commitTagEdit() {
   if (!tagEditing.value || tagSaving.value) return
-  const id = Number(route.params.id)
-  if (!Number.isInteger(id) || id <= 0) {
+  const current = entry.value
+  if (!current) {
     tagEditing.value = false
     return
   }
+  const id = current.id
   tagSaving.value = true
   try {
-    const saved = await dictionaryApi.assignWordTags(id, tagDraft.value)
+    const saved = await dictionaryApi.assignWordTags(id, tagDraft.value, current.word)
     tags.value = saved.map((tag) => tag.name)
     saved.forEach((tag) => {
       if (!allTags.value.includes(tag.name)) allTags.value.push(tag.name)
@@ -175,7 +183,7 @@ function cancelTagEdit() {
   tagEditing.value = false
 }
 
-watch(() => route.params.id, load, { immediate: true })
+watch(() => route.params.word, load, { immediate: true })
 </script>
 
 <template>
@@ -219,6 +227,13 @@ watch(() => route.params.id, load, { immediate: true })
         <p v-else class="no-phonetic">
           {{ isChineseHeadword ? '该词条没有收录拼音' : '该词条没有收录音标' }}
         </p>
+
+        <div v-if="examTypes.length" class="exam-row">
+          <span class="exam-label">考试范围</span>
+          <span v-for="exam in examTypes" :key="exam" class="pill">
+            {{ exam }}
+          </span>
+        </div>
       </header>
 
       <div class="detail-grid">
@@ -229,23 +244,69 @@ watch(() => route.params.id, load, { immediate: true })
               <span class="faint small">{{ entry.senses.length }} 个义项</span>
             </div>
 
-            <ol v-if="senseRows.length" class="sense-list">
-              <li
-                v-for="sense in senseRows"
-                :key="sense.index"
-                class="sense-item"
-              >
-                <span class="sense-index">{{ sense.index + 1 }}</span>
-                <div class="sense-body">
-                  <span v-if="sense.pos" class="sense-pos">{{ sense.pos }}</span>
-                  <p>{{ sense.body }}</p>
-                </div>
-              </li>
-            </ol>
+            <DictionarySenses v-if="entry.senses.length" :senses="entry.senses" />
 
             <div v-else class="empty inner-empty">
               <span class="empty-icon">Aa</span>
               <strong>该词条没有可展示的释义</strong>
+            </div>
+          </section>
+
+          <section v-if="wordForms.length" class="card card-pad extra-card">
+            <div class="section-head">
+              <h2 class="section-title">词形变化</h2>
+              <span class="faint small">{{ wordForms.length }} 项</span>
+            </div>
+            <dl class="form-grid">
+              <div
+                v-for="(form, index) in wordForms"
+                :key="`${form.name}-${index}`"
+              >
+                <dt>{{ form.name }}</dt>
+                <dd>{{ form.value }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section v-if="phrases.length" class="card card-pad extra-card">
+            <div class="section-head">
+              <h2 class="section-title">常用短语</h2>
+              <span class="faint small">{{ phrases.length }} 条</span>
+            </div>
+            <ul class="phrase-list">
+              <li
+                v-for="(item, index) in phrases"
+                :key="`${item.phrase}-${index}`"
+              >
+                <strong>{{ item.phrase }}</strong>
+                <p>{{ item.translations.join('；') }}</p>
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="synonyms.length" class="card card-pad extra-card">
+            <div class="section-head">
+              <h2 class="section-title">同义词</h2>
+              <span class="faint small">{{ synonyms.length }} 组</span>
+            </div>
+            <div class="synonym-list">
+              <div
+                v-for="(group, index) in synonyms"
+                :key="`${group.pos}-${index}`"
+                class="synonym-item"
+              >
+                <div class="synonym-words">
+                  <span v-if="group.pos" class="sense-pos">{{ group.pos }}</span>
+                  <span
+                    v-for="item in group.words"
+                    :key="item"
+                    class="synonym-chip"
+                  >
+                    {{ item }}
+                  </span>
+                </div>
+                <p v-if="group.translation">{{ group.translation }}</p>
+              </div>
             </div>
           </section>
 
@@ -322,8 +383,8 @@ watch(() => route.params.id, load, { immediate: true })
             <p class="tip-body">
               {{
                 isChineseHeadword
-                  ? '拼音来自离线词库，不含真人发音音频。'
-                  : '音标来自离线词库，不含真人发音音频。英音 / 美音按词库原始顺序展示。'
+                  ? `拼音来自${providerLabel}，不含真人发音音频。`
+                  : `音标来自${providerLabel}，不含真人发音音频。英音 / 美音按词条原始顺序展示。`
               }}
             </p>
           </section>
@@ -443,6 +504,23 @@ watch(() => route.params.id, load, { immediate: true })
   font-size: 12px;
 }
 
+.exam-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.exam-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
 .detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(250px, 0.9fr);
@@ -522,42 +600,106 @@ watch(() => route.params.id, load, { immediate: true })
   min-width: 0;
 }
 
-.sense-list {
+.extra-card {
+  min-width: 0;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  margin: 14px 0 0;
+}
+
+.form-grid div {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-3);
+}
+
+.form-grid dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.form-grid dd {
+  margin: 0;
+  color: var(--ink-soft);
+  font-family: var(--font-reading);
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.phrase-list {
   display: grid;
   gap: 0;
-  margin: 0;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.sense-item {
-  display: flex;
-  gap: 14px;
-  padding: 14px 2px;
+.phrase-list li {
+  padding: 12px 2px;
   border-bottom: 1px solid var(--line);
 }
 
-.sense-item:last-child {
+.phrase-list li:last-child {
   border-bottom: 0;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
 }
 
-.sense-index {
+.phrase-list strong {
+  color: var(--ink);
+  font-family: var(--font-reading);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.phrase-list p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.synonym-list {
   display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  margin-top: 2px;
-  border-radius: 8px;
-  background: var(--surface-3);
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: 10px;
+  gap: 12px;
+  margin-top: 14px;
 }
 
-.sense-body {
-  min-width: 0;
+.synonym-item {
+  display: grid;
+  gap: 6px;
+}
+
+.synonym-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.synonym-chip {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.synonym-item p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .sense-pos {
@@ -570,13 +712,6 @@ watch(() => route.params.id, load, { immediate: true })
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-}
-
-.sense-body p {
-  color: var(--ink-soft);
-  font-size: 15px;
-  line-height: 1.75;
-  overflow-wrap: anywhere;
 }
 
 .inner-empty {

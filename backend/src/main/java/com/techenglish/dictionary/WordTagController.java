@@ -43,6 +43,6 @@ public class WordTagController {
     public List<DictionaryDtos.TagDto> setWordTags(
             @PathVariable long id,
             @Valid @RequestBody DictionaryDtos.TagAssignRequest request) {
-        return wordTagService.setWordTags(id, request.tags());
+        return wordTagService.setWordTags(id, request.tags(), request.word());
     }
 }

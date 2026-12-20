@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- TE 品牌字：侧边栏品牌块同款衬线缩写 -->
+    <path
+        android:fillColor="#EEF5EF"
+        android:pathData="M30,42 L50,42 L50,48 L36.5,48 L36.5,60 L50,60 L50,66 L30,66 Z" />
+    <path
+        android:fillColor="#EEF5EF"
+        android:pathData="M56,42 L74,42 L74,48 L65,48 L65,53 L72,53 L72,59 L65,59 L65,66 L58.5,66 Z" />
+</vector>

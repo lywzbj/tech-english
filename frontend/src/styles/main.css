@@ -236,6 +236,88 @@ html[data-theme='night'] {
   --el-mask-color: rgb(0 0 0 / 64%);
 }
 
+/*
+ * Answer-area typography. Defaults preserve the compact question styles used
+ * outside answer surfaces. Adding `.answer-reader` to a container switches its
+ * question components to the user-adjustable --answer-font-size scale.
+ */
+:root {
+  --answer-font-size: 17px;
+  --answer-stem-size: 14px;
+  --answer-stem-line-height: 1.6;
+  --answer-number-box: 28px;
+  --answer-number-size: 9px;
+  --answer-material-size: 13.5px;
+  --answer-material-line-height: 1.85;
+  --answer-material-max-height: 340px;
+  --answer-material-padding: 14px 18px;
+  --answer-sub-stem-size: 13px;
+  --answer-sub-stem-line-height: 1.6;
+  --answer-option-size: 14px;
+  --answer-option-line-height: 1.5;
+  --answer-option-min-height: 38px;
+  --answer-option-padding: 7px 11px;
+  --answer-option-list-gap: 7px;
+  --answer-option-list-margin-top: 14px;
+  --answer-sub-option-size: 14px;
+  --answer-sub-option-min-height: 34px;
+  --answer-sub-option-padding: 6px 11px;
+  --answer-sub-option-list-margin-top: 10px;
+  --answer-sub-list-gap: 14px;
+  --answer-sub-list-margin-top: 14px;
+  --answer-sub-row-padding: 12px 14px;
+  --answer-note-size: 12px;
+  --answer-note-line-height: 1.6;
+  --answer-small-note-size: 11px;
+  --answer-feedback-size: 11px;
+  --answer-feedback-line-height: 1.65;
+  --answer-option-note-size: 10.5px;
+  --answer-input-size: 14px;
+  --answer-input-line-height: 1.6;
+  --answer-written-size: 13px;
+  --answer-written-line-height: 1.7;
+  --answer-summary-size: 12px;
+  --answer-ai-note-size: 11px;
+}
+
+.answer-reader {
+  --answer-stem-size: var(--answer-font-size);
+  --answer-stem-line-height: 1.75;
+  --answer-number-box: calc(var(--answer-font-size) * 1.88);
+  --answer-number-size: calc(var(--answer-font-size) * 0.65);
+  --answer-material-size: calc(var(--answer-font-size) - 1px);
+  --answer-material-line-height: 1.9;
+  --answer-material-max-height: calc(var(--answer-font-size) * 27);
+  --answer-material-padding: 16px 20px;
+  --answer-sub-stem-size: calc(var(--answer-font-size) - 1px);
+  --answer-sub-stem-line-height: 1.7;
+  --answer-option-size: calc(var(--answer-font-size) - 1px);
+  --answer-option-line-height: 1.55;
+  --answer-option-min-height: calc(var(--answer-font-size) * 2.6);
+  --answer-option-padding: 10px 14px;
+  --answer-option-list-gap: 9px;
+  --answer-option-list-margin-top: 16px;
+  --answer-sub-option-size: calc(var(--answer-font-size) - 1.5px);
+  --answer-sub-option-min-height: calc(var(--answer-font-size) * 2.47);
+  --answer-sub-option-padding: 9px 13px;
+  --answer-sub-option-list-margin-top: 11px;
+  --answer-sub-list-gap: 16px;
+  --answer-sub-list-margin-top: 16px;
+  --answer-sub-row-padding: 14px 16px;
+  --answer-note-size: calc(var(--answer-font-size) - 4px);
+  --answer-note-line-height: 1.7;
+  --answer-small-note-size: calc(var(--answer-font-size) - 4.5px);
+  --answer-feedback-size: calc(var(--answer-font-size) - 4px);
+  --answer-feedback-line-height: 1.7;
+  --answer-option-note-size: calc(var(--answer-font-size) - 4.5px);
+  --answer-input-size: calc(var(--answer-font-size) - 1px);
+  --answer-input-line-height: 1.7;
+  --answer-written-size: calc(var(--answer-font-size) - 1px);
+  --answer-written-line-height: 1.8;
+  --answer-summary-size: calc(var(--answer-font-size) - 4px);
+  --answer-ai-note-size: calc(var(--answer-font-size) - 4px);
+}
+
 * {
   box-sizing: border-box;
 }

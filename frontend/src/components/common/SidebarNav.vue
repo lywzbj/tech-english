@@ -8,6 +8,7 @@ import {
   DataAnalysis,
   EditPen,
   FolderOpened,
+  Monitor,
   Notebook,
   PriceTag,
   Reading,
@@ -112,6 +113,15 @@ async function logout() {
         >
           <el-icon><Setting /></el-icon>
           <span>设置与目标</span>
+        </button>
+        <button
+          type="button"
+          class="nav-item"
+          :class="{ active: route.name === 'settings-display' }"
+          @click="go('/settings/display')"
+        >
+          <el-icon><Monitor /></el-icon>
+          <span>显示设置</span>
         </button>
       </nav>
     </div>

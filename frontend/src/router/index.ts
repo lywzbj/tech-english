@@ -217,7 +217,8 @@ const router = createRouter({
           meta: { title: '单词查询' },
         },
         {
-          path: 'dictionary/:id',
+          // 链接优先使用词头，查词默认走在线词典；纯数字参数仍兼容旧的离线 id 链接。
+          path: 'dictionary/:word',
           name: 'dictionary-word',
           component: () => import('@/views/dictionary/DictionaryWordView.vue'),
           meta: { title: '单词详情' },
@@ -233,6 +234,12 @@ const router = createRouter({
           name: 'settings',
           component: () => import('@/views/settings/SettingsView.vue'),
           meta: { title: '设置' },
+        },
+        {
+          path: 'settings/display',
+          name: 'settings-display',
+          component: () => import('@/views/settings/DisplaySettingsView.vue'),
+          meta: { title: '显示设置' },
         },
       ],
     },

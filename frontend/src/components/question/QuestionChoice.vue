@@ -62,18 +62,21 @@ function optionState(option: string) {
 <style scoped>
 .option-list {
   display: grid;
-  gap: 7px;
-  margin-top: 14px;
+  gap: var(--answer-option-list-gap);
+  margin-top: var(--answer-option-list-margin-top);
 }
 
 .option {
+  --el-radio-font-size: var(--answer-option-size);
   width: 100%;
-  min-height: 38px;
+  min-height: var(--answer-option-min-height);
   margin: 0;
-  padding: 7px 11px;
+  padding: var(--answer-option-padding);
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface-2);
+  font-size: var(--answer-option-size);
+  line-height: var(--answer-option-line-height);
   transition: 150ms ease;
 }
 

@@ -17,8 +17,10 @@ app:
   ai:
     provider: mock
   dictionary:
-    # 单元测试不应依赖本地生成的 backend/data/youdao.db。
+    # 单元测试不应依赖本地生成的 backend/data/youdao.db，也不应访问外网在线词典。
     enabled: false
+    online:
+      enabled: false
   vector:
     enabled: true
     provider: hash

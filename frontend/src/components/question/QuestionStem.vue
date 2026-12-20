@@ -38,13 +38,13 @@ withDefaults(
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  width: var(--answer-number-box);
+  height: var(--answer-number-box);
   border-radius: 8px;
   background: var(--surface-3);
   color: var(--faint);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--answer-number-size);
 }
 
 .q-content {
@@ -55,9 +55,9 @@ withDefaults(
 .q-prompt {
   padding-top: 2px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--answer-stem-size);
   font-weight: 500;
-  line-height: 1.6;
+  line-height: var(--answer-stem-line-height);
 }
 
 .q-meta {

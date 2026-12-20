@@ -516,6 +516,22 @@ export interface DictionarySense {
   text: string
 }
 
+export interface DictionaryWordForm {
+  name: string
+  value: string
+}
+
+export interface DictionaryPhrase {
+  phrase: string
+  translations: string[]
+}
+
+export interface DictionarySynonym {
+  pos: string
+  translation: string
+  words: string[]
+}
+
 export interface DictionaryEntry {
   id: number
   word: string
@@ -526,6 +542,11 @@ export interface DictionaryEntry {
   phonetics: string[]
   senses: DictionarySense[]
   provider: string
+  /** 在线词典提供的考试范围 / 词形变化 / 短语 / 同义词；离线词条为空数组。 */
+  examTypes?: string[]
+  wordForms?: DictionaryWordForm[]
+  phrases?: DictionaryPhrase[]
+  synonyms?: DictionarySynonym[]
 }
 
 /** 单词标签；详情页内 wordCount 恒为 0，仅在全局标签列表里有值。 */
@@ -538,6 +559,8 @@ export interface DictionaryTag {
 /** 整组覆盖一个单词的标签；名字不存在时后端自动创建。 */
 export interface DictionaryTagAssignRequest {
   tags: string[]
+  /** 可选词头：在线词典独有词条没有离线 id 时用于落库。 */
+  word?: string
 }
 
 export interface VocabLookup {
@@ -553,6 +576,15 @@ export interface VocabLookup {
   category: string
   domain: string
   inDeck: boolean
+  /** 词典来源；无词典信息时为空串 */
+  provider?: string
+  /** 与单词详情页一致的词典完整义项；无词典信息时为空数组 */
+  senses?: DictionarySense[]
+  /** 在线词典的扩展字段：考试范围 / 词形变化 / 常用短语 / 同义词 */
+  examTypes?: string[]
+  wordForms?: DictionaryWordForm[]
+  phrases?: DictionaryPhrase[]
+  synonyms?: DictionarySynonym[]
 }
 
 export interface VocabularyAddRequest {

@@ -121,30 +121,30 @@ function optionClass(subIndex: number, option: string): string {
 <style scoped>
 .material-block {
   margin-top: 14px;
-  padding: 14px 18px;
-  max-height: 340px;
+  padding: var(--answer-material-padding);
+  max-height: var(--answer-material-max-height);
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface-2);
   color: var(--ink);
   font-family: var(--font-reading);
-  font-size: 13.5px;
-  line-height: 1.85;
+  font-size: var(--answer-material-size);
+  line-height: var(--answer-material-line-height);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .sub-list {
   display: grid;
-  gap: 14px;
-  margin: 14px 0 0;
+  gap: var(--answer-sub-list-gap);
+  margin: var(--answer-sub-list-margin-top) 0 0;
   padding: 0;
   list-style: none;
 }
 
 .sub-row {
-  padding: 12px 14px;
+  padding: var(--answer-sub-row-padding);
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -159,9 +159,9 @@ function optionClass(subIndex: number, option: string): string {
 
 .sub-number {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--answer-sub-stem-size);
   font-weight: 500;
-  line-height: 1.6;
+  line-height: var(--answer-sub-stem-line-height);
 }
 
 .sub-score {
@@ -181,18 +181,21 @@ function optionClass(subIndex: number, option: string): string {
 
 .option-list {
   display: grid;
-  gap: 7px;
-  margin-top: 10px;
+  gap: var(--answer-option-list-gap);
+  margin-top: var(--answer-sub-option-list-margin-top);
 }
 
 .option {
+  --el-radio-font-size: var(--answer-sub-option-size);
   width: 100%;
-  min-height: 34px;
+  min-height: var(--answer-sub-option-min-height);
   margin: 0;
-  padding: 6px 11px;
+  padding: var(--answer-sub-option-padding);
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface-2);
+  font-size: var(--answer-sub-option-size);
+  line-height: var(--answer-option-line-height);
   transition: 150ms ease;
 }
 
@@ -215,15 +218,19 @@ function optionClass(subIndex: number, option: string): string {
   max-width: 260px;
 }
 
+.blank-input :deep(.el-input__inner) {
+  font-size: var(--answer-option-size);
+}
+
 .sub-note {
   margin-top: 8px;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--answer-note-size);
+  line-height: var(--answer-note-line-height);
 }
 
 .sub-note.explain {
   color: var(--faint);
-  font-size: 11px;
+  font-size: var(--answer-small-note-size);
 }
 </style>

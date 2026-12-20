@@ -71,7 +71,7 @@ function timeText(iso: string | null): string {
       </div>
     </div>
 
-    <div class="result-groups">
+    <div class="result-groups answer-reader">
       <section v-for="group in resultGroups" :key="group.type" class="result-group card">
         <button
           type="button"
@@ -307,8 +307,8 @@ function timeText(iso: string | null): string {
   background: var(--surface-2);
   color: var(--ink);
   font-family: var(--font-reading);
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: var(--answer-written-size);
+  line-height: var(--answer-written-line-height);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -320,8 +320,8 @@ function timeText(iso: string | null): string {
 .ai-note {
   margin-top: 8px;
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1.65;
+  font-size: var(--answer-ai-note-size);
+  line-height: var(--answer-feedback-line-height);
 }
 
 .composite-summary {
@@ -329,7 +329,8 @@ function timeText(iso: string | null): string {
   padding-top: 10px;
   border-top: 1px dashed var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--answer-summary-size);
+  line-height: var(--answer-feedback-line-height);
 }
 
 @media (max-width: 720px) {

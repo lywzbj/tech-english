@@ -46,6 +46,7 @@ public final class SyncDtos {
             List<QuestionRow> questions,
             List<WordTagRow> wordTags,
             List<WordTagLinkRow> wordTagLinks,
+            List<DictionaryWordRow> dictionaryWords,
             List<AttemptRow> attempts,
             List<AttemptQuestionRow> attemptQuestions
     ) {
@@ -131,6 +132,40 @@ public final class SyncDtos {
             Instant updatedAt,
             int deleted
     ) {
+    }
+
+    /**
+     * dictionary_word row（全局单词缓存）：App 查词在线查询后写入本地，再上传到这里；
+     * 服务端也会把主库已有的缓存行下发给 App，实现两端单词数据互相同步。
+     */
+    public record DictionaryWordRow(
+            Long id,
+            Long entryId,
+            String word,
+            String wordLower,
+            String dictionaryType,
+            String definitionSource,
+            String language,
+            String direction,
+            String phoneticUk,
+            String phoneticUs,
+            String phoneticsJson,
+            String sensesJson,
+            String examTypesJson,
+            String wordFormsJson,
+            String phrasesJson,
+            String synonymsJson,
+            Instant updatedAt,
+            int deleted
+    ) {
+    }
+
+    /** App 上传本地查询得到的单词（服务端按 word_lower + dictionary_type 去重，缺失才插入）。 */
+    public record PushWordsRequest(List<DictionaryWordRow> words) {
+    }
+
+    /** inserted 为本次新插入的条数；words 为服务端现有/新插入的规范行，供 App 回写对齐。 */
+    public record PushWordsResponse(int received, int inserted, List<DictionaryWordRow> words) {
     }
 
     /** exam_attempt row (learner's own history). */

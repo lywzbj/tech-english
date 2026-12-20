@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  本地后端走 http，服务器 IP/端口由用户在「数据同步」页自行配置（可能是任意
+  局域网 IP 或主机名），因此统一允许明文 HTTP 请求。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

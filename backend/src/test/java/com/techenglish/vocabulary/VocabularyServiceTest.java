@@ -106,8 +106,61 @@ class VocabularyServiceTest {
         assertThat(lookup.phonetic()).isEqualTo("/'æp(ə)l/");
         assertThat(lookup.definitionZh()).isEqualTo("苹果 | 苹果树");
         assertThat(lookup.definitionEn()).isEmpty();
+        assertThat(lookup.senses()).extracting(DictionaryDtos.Sense::text)
+                .containsExactly("n. 苹果", "n. 苹果树");
         assertThat(lookup.domain()).isEqualTo("OFFLINE");
         assertThat(lookup.inDeck()).isFalse();
+        assertThat(lookup.provider()).isEqualTo("youdao-offline");
+        assertThat(lookup.examTypes()).isEmpty();
+        assertThat(lookup.wordForms()).isEmpty();
+        assertThat(lookup.phrases()).isEmpty();
+        assertThat(lookup.synonyms()).isEmpty();
+    }
+
+    @Test
+    void lookupIncludesDictionaryExtrasForExistingEntry() {
+        VocabEntry existing = new VocabEntry();
+        existing.setId(42L);
+        existing.setLemma("resilience");
+        existing.setPos("n.");
+        existing.setPhonetic("/rɪˈzɪliəns/");
+        existing.setDefinitionEn("The ability to recover quickly.");
+        existing.setDefinitionZh("恢复力");
+        existing.setCategory("GENERAL");
+        existing.setDomain("OFFLINE");
+        when(entryRepository.findByLemmaIgnoreCase("resilience")).thenReturn(Optional.of(existing));
+        when(userVocabRepository.findByUserIdAndVocabId(1L, 42L)).thenReturn(Optional.empty());
+        when(dictionaryProvider.isAvailable()).thenReturn(true);
+        when(dictionaryProvider.findByWord("resilience")).thenReturn(Optional.of(
+                new DictionaryDtos.Entry(
+                        99L, "resilience", "en", "en2ch",
+                        "rɪˈzɪliəns", "rɪˈzɪliəns", List.of("rɪˈzɪliəns"),
+                        List.of(new DictionaryDtos.Sense(0, "n. 恢复力，复原力；（橡胶等的）弹性")),
+                        "youdao-online",
+                        List.of("IELTS", "TOEFL"),
+                        List.of(new DictionaryDtos.WordForm("复数", "resiliences")),
+                        List.of(new DictionaryDtos.Phrase(
+                                "modulus of resilience", List.of("[力]回弹模量"))),
+                        List.of(new DictionaryDtos.Synonym(
+                                "n.", "恢复力", List.of("elasticity", "elastic force"))))));
+
+        VocabularyDtos.LookupResponse lookup = service.lookup(1L, "resilience");
+
+        assertThat(lookup.vocabId()).isEqualTo(42L);
+        assertThat(lookup.definitionEn()).isEqualTo("The ability to recover quickly.");
+        assertThat(lookup.definitionZh()).isEqualTo("恢复力");
+        assertThat(lookup.senses()).extracting(DictionaryDtos.Sense::text)
+                .containsExactly("n. 恢复力，复原力；（橡胶等的）弹性");
+        assertThat(lookup.provider()).isEqualTo("youdao-online");
+        assertThat(lookup.examTypes()).containsExactly("IELTS", "TOEFL");
+        assertThat(lookup.wordForms()).extracting(DictionaryDtos.WordForm::value)
+                .containsExactly("resiliences");
+        assertThat(lookup.phrases()).extracting(DictionaryDtos.Phrase::phrase)
+                .containsExactly("modulus of resilience");
+        assertThat(lookup.synonyms()).extracting(DictionaryDtos.Synonym::pos)
+                .containsExactly("n.");
+        assertThat(lookup.synonyms().get(0).words())
+                .containsExactly("elasticity", "elastic force");
     }
 
     @Test

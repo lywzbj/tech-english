@@ -55,6 +55,11 @@ public class SecurityConfig {
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
+                                // 离线 App 无需登录即可读取公开学习内容与词库。
+                                "/api/v1/sync/status",
+                                "/api/v1/sync/content",
+                                "/api/v1/sync/words",
+                                "/api/v1/sync/youdao",
                                 "/actuator/health",
                                 "/actuator/info",
                                 "/v3/api-docs/**",

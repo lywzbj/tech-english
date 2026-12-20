@@ -53,8 +53,21 @@ public class WordTagService {
      */
     @Transactional
     public List<DictionaryDtos.TagDto> setWordTags(long wordId, List<String> names) {
-        DictionaryDtos.Entry entry = dictionaryProvider.findById(wordId)
-                .orElseThrow(() -> ApiException.notFound("WORD_NOT_FOUND", "没有找到这个单词"));
+        return setWordTags(wordId, names, null);
+    }
+
+    /**
+     * 同上；在线词典独有词条没有离线 id，前端可以直接带上词头，避免后端再按
+     * 负数合成 id 反查在线词典。
+     */
+    @Transactional
+    public List<DictionaryDtos.TagDto> setWordTags(long wordId, List<String> names, String wordHint) {
+        String wordHead = normalizeWordHint(wordHint);
+        if (wordHead == null) {
+            DictionaryDtos.Entry entry = dictionaryProvider.findById(wordId)
+                    .orElseThrow(() -> ApiException.notFound("WORD_NOT_FOUND", "没有找到这个单词"));
+            wordHead = entry.word();
+        }
 
         List<String> cleaned = normalizeNames(names);
         if (cleaned.size() > MAX_TAGS_PER_WORD) {
@@ -73,7 +86,7 @@ public class WordTagService {
         List<DictionaryDtos.TagDto> result = new ArrayList<>();
         for (Map.Entry<String, WordTag> e : tagsByName.entrySet()) {
             WordTag tag = e.getValue();
-            upsertLink(wordId, entry.word(), tag);
+            upsertLink(wordId, wordHead, tag);
             result.add(new DictionaryDtos.TagDto(tag.getId(), tag.getName(), 0));
         }
 
@@ -85,6 +98,21 @@ public class WordTagService {
             }
         }
         return result;
+    }
+
+    /** 校验可选词头；未提供返回 null，超长或空白视作未提供。 */
+    private String normalizeWordHint(String wordHint) {
+        if (wordHint == null) {
+            return null;
+        }
+        String cleaned = wordHint.strip();
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        if (cleaned.codePointCount(0, cleaned.length()) > 120) {
+            throw ApiException.badRequest("INVALID_WORD", "单词过长");
+        }
+        return cleaned;
     }
 
     /** 校验并归一化名字：trim、去空项、限制长度，保持顺序与首次出现。 */

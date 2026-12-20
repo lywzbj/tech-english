@@ -101,11 +101,11 @@
 | 规则 | 变化方式 | 例子 |
 |---|---|---|
 | 一般情况 | 加 `-s` | book → books, server → servers |
-| 以 s, x, ch, sh 结尾 | 加 `-es` | bus → buses, box → boxes, watch → watches |
-| 以辅音字母 + y 结尾 | 变 y 为 i 再加 `-es` | city → cities, baby → babies |
+| 以 s, x, ch, sh,z,sh,ss 结尾 | 加 `-es` | bus → buses, box → boxes, watch → watches |
+| 以辅音字母 + y 结尾 | 大多数变 y 为 i 再加 `-es`；以‘元音字母+y’结尾的名词直接加`-s` | city → cities, baby → babies |
 | 以元音字母 + y 结尾 | 直接加 `-s` | boy → boys, day → days |
-| 以 f / fe 结尾 | 多数变 f/fe 为 v 再加 `-es` | leaf → leaves, knife → knives |
-| 以辅音 + o 结尾 | 部分加 `-es` | potato → potatoes, tomato → tomatoes, hero → heroes |
+| 以 f / fe 结尾 | 大多数变 f/fe 为 v 再加 `-es`，有例外直接加`s` | leaf → leaves, knife → knives,chief -> chiefs,roof -> roofs,belief -> beliefs |
+| 以辅音 + o 结尾 | 部分加 `-es`,photo,piano例外 | potato → potatoes, tomato → tomatoes, hero → heroes |
 | 以元音 + o 结尾 | 一般加 `-s` | radio → radios, zoo → zoos |
 
 注意例外：`photo → photos`、`piano → pianos`、`kilo → kilos` 只加 `-s`。
@@ -125,7 +125,14 @@
 | deer | deer |
 | fish | fish（同种鱼）/ fishes（不同种类的鱼） |
 
-### 3. 复合名词的复数
+
+### 3. 表示`某国人`的词变复数
+- Chinese，Japanese 等单复数形式相同
+- Englishman,Frenchman 是把字母a变为字母e；
+- American，Australian，Canadian，German等是在词尾直接加-s
+
+
+### 4. 复合名词的复数
 
 - 以 `man` / `woman` 结尾：两部分都变复数  
   a woman doctor → two **women doctors**
@@ -135,12 +142,17 @@
 - 没有主体词的复合词：在词尾加 `-s`  
   a grown-up → two **grown-ups**
 
-### 4. 通常只用复数的名词
+### 5. 通常只用复数的名词
 
 `trousers`、`glasses`（眼镜）、`scissors`、`clothes`、`shorts` 等通常以复数形式出现。计数时用 `a pair of`：
 
 - **a pair of glasses** 一副眼镜
 - **two pairs of trousers** 两条裤子
+
+### 6. 可数名词与不可数名词的修饰语
+- a few, few, many,several, a number of, a great/good many, a couple of 和many a 等只能修饰可数名词
+- a little, little,much, a good/great deal of, a bit of 和 a large amount of 等只能修饰不可数名词
+- some, a lot of, lots of, plenty of,  all 等既能修饰可数名词复数，也能修饰不可数名词
 
 ## 四、名词所有格
 
@@ -175,6 +187,9 @@
 - the house **of my grandparents**
 
 ### 3. 双重所有格
+
+`of + -'s所有格/名词性物主代词`构成双重所有格。双重所有格表示部分概念，of前的名词通常有限定词，如a，an，one，some，many，any，no等；
+of 后用`-'s`所有格的名词必须是明确限定的，指人的名词。
 
 `a / an / this / that / some + 名词 + of + 名词性物主代词 / 's`，表示“其中之一”或带有感情色彩：
 

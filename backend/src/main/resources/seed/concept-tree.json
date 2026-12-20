@@ -8,62 +8,431 @@
           {
             "name": "名词：可数性、复数与所有格",
             "summary": "先分清可数与不可数，再掌握复数的规则与不规则变化，最后用 's 和 of 表达所属关系。",
-            "lecture": "concepts/junior/nouns.md"
+            "lecture": "concepts/junior/nouns.md",
+            "children": [
+              {
+                "name": "先给名词分个类",
+                "summary": "按专有名词、可数与不可数、个体与集体、物质与抽象给名词分类，建立后续判断的基础。",
+                "lecture": "concepts/junior/nouns/01.md"
+              },
+              {
+                "name": "可数名词与不可数名词",
+                "summary": "区分可数与不可数名词的用法、既可数又不可数的词，以及各自常见的修饰词。",
+                "lecture": "concepts/junior/nouns/02.md"
+              },
+              {
+                "name": "名词的复数",
+                "summary": "梳理名词复数的规则变化、不规则变化、某国人复数、复合名词复数及常用复数形式。",
+                "lecture": "concepts/junior/nouns/03.md"
+              },
+              {
+                "name": "名词所有格",
+                "summary": "讲解 's 所有格、of 所有格、双重所有格及两者的选择原则。",
+                "lecture": "concepts/junior/nouns/04.md"
+              },
+              {
+                "name": "可数名词与不可数名词的修饰语",
+                "summary": "系统归纳只修饰可数名词、只修饰不可数名词以及两者皆可的修饰语，掌握 few/a few、little/a little 的区别并避开常见搭配错误。",
+                "lecture": "concepts/junior/nouns/05.md"
+              }
+            ]
           },
           {
             "name": "代词：人称、物主与反身代词",
             "summary": "梳理主格、宾格、形容词性/名词性物主代词和反身代词四张表，重点避开 its/it's、a friend of me 等高频错误。",
-            "lecture": "concepts/junior/pronouns-personal.md"
+            "lecture": "concepts/junior/pronouns-personal.md",
+            "children": [
+              {
+                "name": "为什么代词容易错",
+                "summary": "代词会随句中成分变化形式，记住看成分选形式而不是按中文对应。",
+                "lecture": "concepts/junior/pronouns-personal/01.md"
+              },
+              {
+                "name": "人称代词：主格与宾格",
+                "summary": "掌握人称代词主格和宾格的用法、并列人称顺序以及 it 的特殊用法。",
+                "lecture": "concepts/junior/pronouns-personal/02.md"
+              },
+              {
+                "name": "物主代词：形容词性与名词性",
+                "summary": "区分形容词性和名词性物主代词，避开 its/it's 错误，理解 of + 名词性物主代词。",
+                "lecture": "concepts/junior/pronouns-personal/03.md"
+              },
+              {
+                "name": "反身代词",
+                "summary": "掌握反身代词的八种形式、作宾语和加强语气的用法及常见固定搭配。",
+                "lecture": "concepts/junior/pronouns-personal/04.md"
+              }
+            ]
           },
           {
             "name": "代词：不定代词与指示代词",
             "summary": "讲清 some/any、both/either/neither、all/none 的范围与主谓一致，以及 another/other 系列和指示代词的远近指代。",
-            "lecture": "concepts/junior/pronouns-indefinite.md"
+            "lecture": "concepts/junior/pronouns-indefinite.md",
+            "children": [
+              {
+                "name": "不定代词是什么",
+                "summary": "了解不定代词的常见类别，以及它们作主语、宾语、定语时的范围与主谓一致。",
+                "lecture": "concepts/junior/pronouns-indefinite/01.md"
+              },
+              {
+                "name": "some 与 any",
+                "summary": "掌握 some 与 any 在肯定、否定、疑问句中的基本分工和复合形式。",
+                "lecture": "concepts/junior/pronouns-indefinite/02.md"
+              },
+              {
+                "name": "many / much, few / little",
+                "summary": "区分 many/much、few/little 及其肯定与否定含义，按可数性选择修饰词。",
+                "lecture": "concepts/junior/pronouns-indefinite/03.md"
+              },
+              {
+                "name": "both / either / neither 与 all / none",
+                "summary": "对比两者与三者以上的范围表达，掌握关联结构及 each 与 every 的用法。",
+                "lecture": "concepts/junior/pronouns-indefinite/04.md"
+              },
+              {
+                "name": "another / other / the other / others / the others",
+                "summary": "用表格和口诀分清 another、other、the other、others 与 the others 的含义和搭配。",
+                "lecture": "concepts/junior/pronouns-indefinite/05.md"
+              },
+              {
+                "name": "复合不定代词",
+                "summary": "掌握复合不定代词的构成、语法特点以及肯定与否定语境下的选择。",
+                "lecture": "concepts/junior/pronouns-indefinite/06.md"
+              },
+              {
+                "name": "指示代词",
+                "summary": "掌握 this/that/these/those 的远近指代、上下文指代及 that/those 的特殊用法。",
+                "lecture": "concepts/junior/pronouns-indefinite/07.md"
+              }
+            ]
           },
           {
             "name": "冠词：a/an/the 与零冠词",
             "summary": "用「泛指/特指/零冠词」三条线索判断冠词：a/an 看发音，the 看唯一与已知，零冠词看复数泛指和固定搭配。",
-            "lecture": "concepts/junior/articles.md"
+            "lecture": "concepts/junior/articles.md",
+            "children": [
+              {
+                "name": "冠词的整体地图",
+                "summary": "用整体地图看清 a/an、the 与零冠词的分工，按名词类型选择泛指或特指。",
+                "lecture": "concepts/junior/articles/01.md"
+              },
+              {
+                "name": "a 还是 an：看发音",
+                "summary": "根据单词开头的音素而不是首字母选择 a 或 an，掌握常见例外。",
+                "lecture": "concepts/junior/articles/02.md"
+              },
+              {
+                "name": "a / an 的核心用法",
+                "summary": "掌握 a/an 表示第一次提到、泛指一类、表示“一”“每一”和固定搭配的用法。",
+                "lecture": "concepts/junior/articles/03.md"
+              },
+              {
+                "name": "the 的核心用法",
+                "summary": "掌握 the 表示再次提到、双方已知、独一无二、最高级、序数词等核心用法。",
+                "lecture": "concepts/junior/articles/04.md"
+              },
+              {
+                "name": "零冠词：什么时候什么都不加",
+                "summary": "梳理复数或不可数泛指、三餐球类学科语言、交通方式和专有名词前用零冠词的规则。",
+                "lecture": "concepts/junior/articles/05.md"
+              },
+              {
+                "name": "固定搭配对比",
+                "summary": "对比 go to school 与 go to the school 等零冠词和加 the 的固定搭配差异。",
+                "lecture": "concepts/junior/articles/06.md"
+              }
+            ]
           },
           {
             "name": "数词：基数词与序数词",
             "summary": "掌握基数词与序数词的构成、分数和年份读法，以及 another two、hundreds of、in one's thirties 等数量表达。",
-            "lecture": "concepts/junior/numerals.md"
+            "lecture": "concepts/junior/numerals.md",
+            "children": [
+              {
+                "name": "基数词：表示数量",
+                "summary": "掌握基数词的基本构成、hundred/thousand/million 的单复数和大数读法。",
+                "lecture": "concepts/junior/numerals/01.md"
+              },
+              {
+                "name": "序数词：表示顺序",
+                "summary": "掌握序数词的变化规则、记忆口诀、前面的冠词及其他常见用法。",
+                "lecture": "concepts/junior/numerals/02.md"
+              },
+              {
+                "name": "分数、小数、百分数",
+                "summary": "掌握分数、小数和百分数的英语表达规则与常见读法。",
+                "lecture": "concepts/junior/numerals/03.md"
+              },
+              {
+                "name": "年份、日期与时刻",
+                "summary": "掌握年份、日期和时刻的英语表达方式与常见介词搭配。",
+                "lecture": "concepts/junior/numerals/04.md"
+              },
+              {
+                "name": "编号与页码",
+                "summary": "掌握编号的两种表达方式及页码的读法。",
+                "lecture": "concepts/junior/numerals/05.md"
+              },
+              {
+                "name": "常见数量表达",
+                "summary": "掌握 another two / two more、in one's thirties 和约数的常见数量表达。",
+                "lecture": "concepts/junior/numerals/06.md"
+              }
+            ]
           },
           {
             "name": "形容词与副词",
             "summary": "区分形容词修饰名词、副词修饰动词/形容词/句子，掌握 -ly 副词的构成、位置顺序和系动词后接形容词的规则。",
-            "lecture": "concepts/junior/adjectives-adverbs.md"
+            "lecture": "concepts/junior/adjectives-adverbs.md",
+            "children": [
+              {
+                "name": "形容词：修饰名词和代词",
+                "summary": "掌握形容词作定语、表语、宾补的位置，多个形容词的顺序及以 -ly 结尾的形容词。",
+                "lecture": "concepts/junior/adjectives-adverbs/01.md"
+              },
+              {
+                "name": "副词：修饰动词、形容词、副词和句子",
+                "summary": "了解副词的功能、构成方式、分类和位置，避开同形词的用法陷阱。",
+                "lecture": "concepts/junior/adjectives-adverbs/02.md"
+              },
+              {
+                "name": "形容词与副词的转换",
+                "summary": "掌握形容词变副词的常见方式、同形词，以及加 -ly 后意思变化的词。",
+                "lecture": "concepts/junior/adjectives-adverbs/03.md"
+              },
+              {
+                "name": "系动词后接形容词",
+                "summary": "掌握状态、感官、变化、保持、似乎等系动词后接形容词作表语的规则。",
+                "lecture": "concepts/junior/adjectives-adverbs/04.md"
+              }
+            ]
           },
           {
             "name": "比较级与最高级",
             "summary": "掌握规则与不规则变化、than/as...as 结构、倍数与「越……越……」，避开比较对象不一致、more better 等错误。",
-            "lecture": "concepts/junior/comparison.md"
+            "lecture": "concepts/junior/comparison.md",
+            "children": [
+              {
+                "name": "变化规则",
+                "summary": "掌握比较级和最高级的规则变化、双音节词处理与不规则变化。",
+                "lecture": "concepts/junior/comparison/01.md"
+              },
+              {
+                "name": "比较级句型",
+                "summary": "掌握 than 句型、比较级修饰词、越来越/越……越……、less/more 等表达。",
+                "lecture": "concepts/junior/comparison/02.md"
+              },
+              {
+                "name": "最高级句型",
+                "summary": "掌握 the + 最高级 + 范围、one of the + 最高级以及最高级前不加 the 的情况。",
+                "lecture": "concepts/junior/comparison/03.md"
+              },
+              {
+                "name": "as ... as 结构",
+                "summary": "掌握 as...as 肯定与否定结构、倍数和程度表达，以及中间必须用原级。",
+                "lecture": "concepts/junior/comparison/04.md"
+              }
+            ]
           },
           {
             "name": "介词：时间、地点与方位",
             "summary": "按时间点/时间段、地点/方位两组梳理 in/on/at 等高频介词，并总结常见搭配与易混点。",
-            "lecture": "concepts/junior/prepositions.md"
+            "lecture": "concepts/junior/prepositions.md",
+            "children": [
+              {
+                "name": "时间介词：in / on / at",
+                "summary": "按时间点、天、较长时段梳理 in/on/at 的分工，并补充其他时间介词。",
+                "lecture": "concepts/junior/prepositions/01.md"
+              },
+              {
+                "name": "地点介词：in / on / at",
+                "summary": "区分 in/on/at 表示地点时的基本差别及城市、国家、街道、门牌号的用法。",
+                "lecture": "concepts/junior/prepositions/02.md"
+              },
+              {
+                "name": "方位介词",
+                "summary": "掌握前后左右、between/among、above/over/on、below/under 和 across/through/over 的辨析。",
+                "lecture": "concepts/junior/prepositions/03.md"
+              },
+              {
+                "name": "移动方向介词",
+                "summary": "掌握 to、into、out of、onto、off、along、around、up/down 等移动方向介词。",
+                "lecture": "concepts/junior/prepositions/04.md"
+              },
+              {
+                "name": "常见介词搭配",
+                "summary": "积累动词 + 介词、形容词 + 介词及其他常见固定搭配。",
+                "lecture": "concepts/junior/prepositions/05.md"
+              }
+            ]
           },
           {
             "name": "连词：并列与从属",
             "summary": "区分并列连词与从属连词，掌握 and/but/or/so 的逻辑、主将从现，以及 because 与 so 不能连用等考点。",
-            "lecture": "concepts/junior/conjunctions.md"
+            "lecture": "concepts/junior/conjunctions.md",
+            "children": [
+              {
+                "name": "连词的两大类",
+                "summary": "区分并列连词与从属连词的作用和结构特点。",
+                "lecture": "concepts/junior/conjunctions/01.md"
+              },
+              {
+                "name": "并列连词",
+                "summary": "掌握 and/but/or/so/for 的逻辑关系、关联并列连词及不能同时使用的连词。",
+                "lecture": "concepts/junior/conjunctions/02.md"
+              },
+              {
+                "name": "从属连词",
+                "summary": "掌握时间、条件、原因、让步、目的、结果、比较等状语从句的引导词。",
+                "lecture": "concepts/junior/conjunctions/03.md"
+              },
+              {
+                "name": "主将从现",
+                "summary": "掌握时间、条件状语从句中主句将来时、从句一般现在时的规则。",
+                "lecture": "concepts/junior/conjunctions/04.md"
+              },
+              {
+                "name": "易混辨析",
+                "summary": "辨析 because 与 because of、when/while/as、although/though、if/whether。",
+                "lecture": "concepts/junior/conjunctions/05.md"
+              }
+            ]
           },
           {
             "name": "情态动词：can/may/must/should",
             "summary": "比较四个情态动词在能力、许可、义务、建议和推测上的差别，掌握 must/have to、needn't/don't have to 的回答。",
-            "lecture": "concepts/junior/modal-verbs.md"
+            "lecture": "concepts/junior/modal-verbs.md",
+            "children": [
+              {
+                "name": "情态动词的共同特点",
+                "summary": "了解情态动词后接原形、无人称变化、否定与疑问构成等特点。",
+                "lecture": "concepts/junior/modal-verbs/01.md"
+              },
+              {
+                "name": "can 与 could",
+                "summary": "掌握 can/could 表示能力、许可、请求和推测的用法与区别。",
+                "lecture": "concepts/junior/modal-verbs/02.md"
+              },
+              {
+                "name": "may 与 might",
+                "summary": "掌握 may/might 表示许可、推测和祝愿的用法及语气差别。",
+                "lecture": "concepts/junior/modal-verbs/03.md"
+              },
+              {
+                "name": "must 与 have to",
+                "summary": "区分 must 与 have to、mustn't 与 don't have to，以及 Must...? 的回答和 must 推测。",
+                "lecture": "concepts/junior/modal-verbs/04.md"
+              },
+              {
+                "name": "should 与 ought to",
+                "summary": "掌握 should/ought to 表示建议和推测，以及 should have done 的拓展用法。",
+                "lecture": "concepts/junior/modal-verbs/05.md"
+              },
+              {
+                "name": "need 的两种用法",
+                "summary": "区分 need 作情态动词和实义动词的句式与用法。",
+                "lecture": "concepts/junior/modal-verbs/06.md"
+              },
+              {
+                "name": "推测的把握程度",
+                "summary": "按把握程度排列 must、may、might/could、can't 等表推测的情态动词。",
+                "lecture": "concepts/junior/modal-verbs/07.md"
+              }
+            ]
           },
           {
             "name": "动词分类：系动词、助动词与实义动词",
             "summary": "按「能否单独作谓语」把动词分成实义动词、系动词和助动词，讲清 be/do/have 的多重身份和系动词后接形容词。",
-            "lecture": "concepts/junior/verb-types.md"
+            "lecture": "concepts/junior/verb-types.md",
+            "children": [
+              {
+                "name": "动词分类总览",
+                "summary": "按能否单独作谓语和是否有完整词义，总览实义动词、系动词和助动词。",
+                "lecture": "concepts/junior/verb-types/01.md"
+              },
+              {
+                "name": "实义动词",
+                "summary": "掌握实义动词的特点、及物与不及物动词、双宾语和复合宾语。",
+                "lecture": "concepts/junior/verb-types/02.md"
+              },
+              {
+                "name": "系动词",
+                "summary": "掌握系动词的特点、常见分类、后接形容词及变化类系动词的区别。",
+                "lecture": "concepts/junior/verb-types/03.md"
+              },
+              {
+                "name": "助动词",
+                "summary": "掌握助动词的作用、do/does/did 的用法及 be、have 的多重身份。",
+                "lecture": "concepts/junior/verb-types/04.md"
+              },
+              {
+                "name": "情态动词与助动词的区别",
+                "summary": "从词义、人称变化、后接形式和例子对比情态动词与助动词。",
+                "lecture": "concepts/junior/verb-types/05.md"
+              },
+              {
+                "name": "动词的基本形式与不规则动词",
+                "summary": "掌握动词原形、第三人称单数、现在分词、过去式和过去分词，以及常见不规则动词变化。"
+              },
+              {
+                "name": "短语动词",
+                "summary": "理解动词加副词或介词构成的短语动词，区分及物、不及物与可拆分的结构。"
+              },
+              {
+                "name": "及物/不及物、双宾语与宾补",
+                "summary": "区分及物与不及物动词，掌握双宾语和宾语补足语的常见结构。"
+              },
+              {
+                "name": "感官动词与使役动词",
+                "summary": "掌握 see/hear 等感官动词和 make/let/have 等使役动词后接宾语补足语的形式。"
+              }
+            ]
           },
           {
             "name": "构词法初步：合成、派生与转化",
             "summary": "从合成、派生、转化三条路径拆解生词：前后缀改变词性或词义，合成词看组合，转化看词性变化。",
-            "lecture": "concepts/junior/word-formation.md"
+            "lecture": "concepts/junior/word-formation.md",
+            "children": [
+              {
+                "name": "三条构词路径",
+                "summary": "总览合成、派生、转化三条构词路径及典型例子。",
+                "lecture": "concepts/junior/word-formation/01.md"
+              },
+              {
+                "name": "合成法",
+                "summary": "掌握合成名词、合成形容词、合成动词与合成副词的构成和写法。",
+                "lecture": "concepts/junior/word-formation/02.md"
+              },
+              {
+                "name": "派生法：前缀",
+                "summary": "掌握常见否定前缀和其他前缀的含义及构词方式。",
+                "lecture": "concepts/junior/word-formation/03.md"
+              },
+              {
+                "name": "派生法：后缀",
+                "summary": "掌握名词、形容词、副词、动词后缀及词性转换链。",
+                "lecture": "concepts/junior/word-formation/04.md"
+              },
+              {
+                "name": "转化法",
+                "summary": "了解名词与动词、动词与名词、形容词与动词之间的词形不变转化。",
+                "lecture": "concepts/junior/word-formation/05.md"
+              },
+              {
+                "name": "拼写规则",
+                "summary": "掌握加后缀时的双写、去 e、变 y 等拼写变化规则。",
+                "lecture": "concepts/junior/word-formation/06.md"
+              },
+              {
+                "name": "猜词策略",
+                "summary": "学习拆分单词、认识常见词根并按步骤猜测生词含义。",
+                "lecture": "concepts/junior/word-formation/07.md"
+              }
+            ]
+          },
+          {
+            "name": "代词：疑问代词与疑问副词",
+            "summary": "区分 who/what/which/whose 等疑问代词与 when/where/why/how 等疑问副词，掌握它们在疑问句中的句法作用。"
           }
         ]
       },
@@ -76,7 +445,15 @@
           { "name": "过去进行时" },
           { "name": "一般将来时" },
           { "name": "现在完成时" },
-          { "name": "被动语态入门" }
+          { "name": "被动语态入门" },
+          {
+            "name": "时态综合与时间状语",
+            "summary": "综合运用初中常见时态，根据时间状语和语境判断动作发生的时间与状态。"
+          },
+          {
+            "name": "被动语态：常见时态与情态动词",
+            "summary": "掌握一般现在时、一般过去时、一般将来时和情态动词的被动语态结构。"
+          }
         ]
       },
       {
@@ -87,9 +464,56 @@
           { "name": "疑问句与否定句" },
           { "name": "祈使句与感叹句" },
           { "name": "并列句" },
-          { "name": "宾语从句" },
-          { "name": "定语从句入门" },
-          { "name": "状语从句：时间、条件与原因" }
+          {
+            "name": "宾语从句",
+            "summary": "掌握宾语从句的连接词、陈述语序和时态呼应，为名词性从句打基础。",
+            "children": [
+              {
+                "name": "连接词、语序、时态",
+                "summary": "掌握宾语从句连接词的选择、陈述句语序以及主从句的时态呼应。"
+              }
+            ]
+          },
+          {
+            "name": "定语从句入门",
+            "summary": "认识定语从句的先行词与关系词，掌握关系代词 who/whom/which/that/whose 的用法。",
+            "children": [
+              {
+                "name": "关系代词",
+                "summary": "掌握 who/whom/which/that/whose 等关系代词在定语从句中的成分与选用。"
+              }
+            ]
+          },
+          {
+            "name": "状语从句：时间、条件与原因",
+            "summary": "掌握时间、条件、原因状语从句的连词和主将从现，并拓展结果、目的、让步、比较与方式状语从句。",
+            "children": [
+              {
+                "name": "结果、目的、让步、比较/方式状语从句",
+                "summary": "掌握 so...that/such...that、so that/in order that、although/though、as if 等状语从句连词。"
+              }
+            ]
+          },
+          {
+            "name": "特殊疑问句与选择疑问句",
+            "summary": "掌握特殊疑问句的疑问词选择与语序，以及 or 连接的选择疑问句的答法。"
+          },
+          {
+            "name": "反意疑问句",
+            "summary": "掌握反意疑问句的陈述部分与附加疑问部分的对应规则和特殊例外。"
+          },
+          {
+            "name": "直接引语与间接引语",
+            "summary": "掌握直接引语变间接引语时人称、时态、指示词和语序的变化。"
+          },
+          {
+            "name": "it 的用法",
+            "summary": "梳理 it 作代词、形式主语、形式宾语以及强调结构中的用法。"
+          },
+          {
+            "name": "主谓一致：语法一致、意义一致、就近一致",
+            "summary": "从语法一致、意义一致和就近一致三条原则判断谓语动词的单复数。"
+          }
         ]
       },
       {
@@ -98,7 +522,27 @@
           { "name": "动词不定式入门" },
           { "name": "动名词入门" },
           { "name": "主谓一致入门" },
-          { "name": "虚拟语气与倒装初步" }
+          { "name": "虚拟语气与倒装初步" },
+          {
+            "name": "现在分词/过去分词初步",
+            "summary": "认识现在分词表示主动进行、过去分词表示被动完成，初步掌握分词作定语和表语。"
+          },
+          {
+            "name": "不定式与动名词作宾语辨析",
+            "summary": "整理只接不定式、只接动名词以及两者皆可的动词搭配。"
+          },
+          {
+            "name": "used to / be used to",
+            "summary": "辨析 used to do、be used to doing 与 be used to do 的结构和含义。"
+          },
+          {
+            "name": "too...to / enough to / so...that / such...that",
+            "summary": "掌握 too...to、enough to 与 so...that/such...that 结果状语结构的用法与转换。"
+          },
+          {
+            "name": "prefer / would rather",
+            "summary": "掌握 prefer 与 would rather 的常见搭配和表达偏好的句型。"
+          }
         ]
       }
     ]
@@ -108,50 +552,19 @@
     "children": [
       {
         "name": "词法进阶",
-        "children": [
-          { "name": "冠词的特指与泛指" },
-          { "name": "代词的指代与一致" },
-          { "name": "形容词与副词的高级用法" },
-          { "name": "介词搭配与动词短语" },
-          { "name": "情态动词表推测与虚拟" },
-          { "name": "构词法：合成、派生与转化" }
-        ]
+        "children": [{ "name": "冠词的特指与泛指" }, { "name": "代词的指代与一致" }, { "name": "形容词与副词的高级用法" }, { "name": "介词搭配与动词短语" }, { "name": "情态动词表推测与虚拟" }, { "name": "构词法：合成、派生与转化" }]
       },
       {
         "name": "时态语态与一致",
-        "children": [
-          { "name": "现在完成进行时" },
-          { "name": "过去完成时" },
-          { "name": "将来进行时与将来完成时" },
-          { "name": "被动语态全时态" },
-          { "name": "主谓一致进阶" }
-        ]
+        "children": [{ "name": "现在完成进行时" }, { "name": "过去完成时" }, { "name": "将来进行时与将来完成时" }, { "name": "被动语态全时态" }, { "name": "主谓一致进阶" }]
       },
       {
         "name": "从句体系",
-        "children": [
-          { "name": "定语从句：关系代词" },
-          { "name": "定语从句：关系副词与介词+关系代词" },
-          { "name": "非限制性定语从句" },
-          { "name": "主语从句" },
-          { "name": "宾语从句进阶" },
-          { "name": "表语从句与同位语从句" },
-          { "name": "状语从句：让步、目的与结果" },
-          { "name": "状语从句：比较与方式" }
-        ]
+        "children": [{ "name": "定语从句：关系代词" }, { "name": "定语从句：关系副词与介词+关系代词" }, { "name": "非限制性定语从句" }, { "name": "主语从句" }, { "name": "宾语从句进阶" }, { "name": "表语从句与同位语从句" }, { "name": "状语从句：让步、目的与结果" }, { "name": "状语从句：比较与方式" }]
       },
       {
         "name": "非谓语与特殊句式",
-        "children": [
-          { "name": "不定式：主语、宾语与表语" },
-          { "name": "不定式：定语与状语" },
-          { "name": "动名词：主语、宾语与固定搭配" },
-          { "name": "现在分词与过去分词" },
-          { "name": "分词作状语与定语" },
-          { "name": "独立主格结构入门" },
-          { "name": "虚拟语气：if 条件句" },
-          { "name": "倒装、强调与省略" }
-        ]
+        "children": [{ "name": "不定式：主语、宾语与表语" }, { "name": "不定式：定语与状语" }, { "name": "动名词：主语、宾语与固定搭配" }, { "name": "现在分词与过去分词" }, { "name": "分词作状语与定语" }, { "name": "独立主格结构入门" }, { "name": "虚拟语气：if 条件句" }, { "name": "倒装、强调与省略" }]
       }
     ]
   },
@@ -160,34 +573,15 @@
     "children": [
       {
         "name": "语法综合",
-        "children": [
-          { "name": "虚拟语气进阶" },
-          { "name": "倒装句" },
-          { "name": "强调句与 it 句型" },
-          { "name": "独立主格结构" },
-          { "name": "非谓语动词综合" },
-          { "name": "定语从句进阶" },
-          { "name": "名词性从句进阶" },
-          { "name": "主谓一致与平行结构" }
-        ]
+        "children": [{ "name": "虚拟语气进阶" }, { "name": "倒装句" }, { "name": "强调句与 it 句型" }, { "name": "独立主格结构" }, { "name": "非谓语动词综合" }, { "name": "定语从句进阶" }, { "name": "名词性从句进阶" }, { "name": "主谓一致与平行结构" }]
       },
       {
         "name": "句法与语篇",
-        "children": [
-          { "name": "时态与语态综合" },
-          { "name": "比较结构与倍数表达" },
-          { "name": "省略、替代与插入语" },
-          { "name": "修饰语位置与悬垂修饰" },
-          { "name": "语篇衔接与逻辑关系" }
-        ]
+        "children": [{ "name": "时态与语态综合" }, { "name": "比较结构与倍数表达" }, { "name": "省略、替代与插入语" }, { "name": "修饰语位置与悬垂修饰" }, { "name": "语篇衔接与逻辑关系" }]
       },
       {
         "name": "长难句分析",
-        "children": [
-          { "name": "长难句拆分方法" },
-          { "name": "从句嵌套与句子主干" },
-          { "name": "中式英语常见语法错误" }
-        ]
+        "children": [{ "name": "长难句拆分方法" }, { "name": "从句嵌套与句子主干" }, { "name": "中式英语常见语法错误" }]
       }
     ]
   },
@@ -196,33 +590,15 @@
     "children": [
       {
         "name": "高级句法",
-        "children": [
-          { "name": "复杂从句嵌套" },
-          { "name": "非谓语复合结构" },
-          { "name": "with 复合结构与独立主格" },
-          { "name": "倒装、强调与省略综合" },
-          { "name": "虚拟语气特殊句型" },
-          { "name": "高级比较结构" },
-          { "name": "平行结构与排比" }
-        ]
+        "children": [{ "name": "复杂从句嵌套" }, { "name": "非谓语复合结构" }, { "name": "with 复合结构与独立主格" }, { "name": "倒装、强调与省略综合" }, { "name": "虚拟语气特殊句型" }, { "name": "高级比较结构" }, { "name": "平行结构与排比" }]
       },
       {
         "name": "书面语篇",
-        "children": [
-          { "name": "名词化与书面表达" },
-          { "name": "信息结构与语序" },
-          { "name": "语篇衔接与替代" },
-          { "name": "学术文本中的时态与语态" }
-        ]
+        "children": [{ "name": "名词化与书面表达" }, { "name": "信息结构与语序" }, { "name": "语篇衔接与替代" }, { "name": "学术文本中的时态与语态" }]
       },
       {
         "name": "翻译与易错点",
-        "children": [
-          { "name": "长难句翻译技巧" },
-          { "name": "情态动词的语用含义" },
-          { "name": "修饰语与悬垂修饰" },
-          { "name": "六级语法易错点" }
-        ]
+        "children": [{ "name": "长难句翻译技巧" }, { "name": "情态动词的语用含义" }, { "name": "修饰语与悬垂修饰" }, { "name": "六级语法易错点" }]
       }
     ]
   },
@@ -231,33 +607,15 @@
     "children": [
       {
         "name": "句式多样性",
-        "children": [
-          { "name": "简单句、并列句与复杂句的平衡" },
-          { "name": "关系从句与分词从句的转换" },
-          { "name": "名词化与学术表达" },
-          { "name": "被动语态与客观表述" },
-          { "name": "强调结构与信息前置" }
-        ]
+        "children": [{ "name": "简单句、并列句与复杂句的平衡" }, { "name": "关系从句与分词从句的转换" }, { "name": "名词化与学术表达" }, { "name": "被动语态与客观表述" }, { "name": "强调结构与信息前置" }]
       },
       {
         "name": "学术语法特征",
-        "children": [
-          { "name": "复杂名词短语" },
-          { "name": "介词与搭配的准确性" },
-          { "name": "冠词的精确使用" },
-          { "name": "时态选择与一致性" },
-          { "name": "条件句与假设表达" }
-        ]
+        "children": [{ "name": "复杂名词短语" }, { "name": "介词与搭配的准确性" }, { "name": "冠词的精确使用" }, { "name": "时态选择与一致性" }, { "name": "条件句与假设表达" }]
       },
       {
         "name": "连贯与准确性",
-        "children": [
-          { "name": "语篇连接与衔接手段" },
-          { "name": "代词指代与避免歧义" },
-          { "name": "平行结构与列举" },
-          { "name": "悬垂修饰与修饰语位置" },
-          { "name": "雅思写作常见语法错误" }
-        ]
+        "children": [{ "name": "语篇连接与衔接手段" }, { "name": "代词指代与避免歧义" }, { "name": "平行结构与列举" }, { "name": "悬垂修饰与修饰语位置" }, { "name": "雅思写作常见语法错误" }]
       }
     ]
   }

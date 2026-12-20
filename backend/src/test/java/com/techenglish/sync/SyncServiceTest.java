@@ -6,7 +6,11 @@ import com.techenglish.concept.ConceptNode;
 import com.techenglish.concept.ConceptNodeRepository;
 import com.techenglish.concept.ConceptNodeType;
 import com.techenglish.dictionary.DictionaryProperties;
+import com.techenglish.dictionary.DictionaryType;
+import com.techenglish.dictionary.DictionaryWord;
+import com.techenglish.dictionary.DictionaryWordRepository;
 import com.techenglish.dictionary.WordTag;
+import com.techenglish.dictionary.YoudaoOnlineDictionaryProvider;
 import com.techenglish.dictionary.WordTagLink;
 import com.techenglish.dictionary.WordTagLinkRepository;
 import com.techenglish.dictionary.WordTagRepository;
@@ -65,6 +69,8 @@ class SyncServiceTest {
             mock(ExamAttemptQuestionRepository.class);
     private final WordTagRepository wordTagRepository = mock(WordTagRepository.class);
     private final WordTagLinkRepository wordTagLinkRepository = mock(WordTagLinkRepository.class);
+    private final DictionaryWordRepository dictionaryWordRepository =
+            mock(DictionaryWordRepository.class);
     private final ExamGradingService gradingService = mock(ExamGradingService.class);
     private final ExamPaperService paperService = mock(ExamPaperService.class);
     private final AuthService authService = mock(AuthService.class);
@@ -72,8 +78,8 @@ class SyncServiceTest {
 
     private final SyncService service = new SyncService(conceptNodeRepository, paperRepository,
             paperQuestionRepository, questionRepository, attemptRepository, attemptQuestionRepository,
-            wordTagRepository, wordTagLinkRepository, gradingService, paperService, authService,
-            dictionaryProperties);
+            wordTagRepository, wordTagLinkRepository, dictionaryWordRepository, gradingService,
+            paperService, authService, dictionaryProperties);
 
     @BeforeEach
     void stubCommon() {
@@ -268,6 +274,130 @@ class SyncServiceTest {
     }
 
     @Test
+    void publicContentPullReturnsAllPapersAndNoPersonalData() {
+        ConceptNode knowledge = conceptNode(2L, 1L, ConceptNodeType.KNOWLEDGE, "可数名词");
+        when(conceptNodeRepository.findAllByOrderByPathAscSortOrderAscIdAsc())
+                .thenReturn(List.of(knowledge));
+
+        ExamPaper mine = paper(PAPER_ID, USER_ID);
+        mine.setConceptNodeId(2L);
+        ExamPaper other = paper(11L, OTHER_USER_ID);
+        when(paperRepository.findAllByOrderByIdAsc()).thenReturn(List.of(mine, other));
+
+        ExamPaperQuestion mineLink = new ExamPaperQuestion();
+        mineLink.setId(100L);
+        mineLink.setExamPaperId(PAPER_ID);
+        mineLink.setQuestionId(900L);
+        mineLink.setScore(new BigDecimal("1"));
+        mineLink.setSortOrder(0);
+        ExamPaperQuestion otherLink = new ExamPaperQuestion();
+        otherLink.setId(102L);
+        otherLink.setExamPaperId(11L);
+        otherLink.setQuestionId(902L);
+        otherLink.setScore(new BigDecimal("2"));
+        otherLink.setSortOrder(0);
+        when(paperQuestionRepository.findByExamPaperIdIn(List.of(PAPER_ID, 11L)))
+                .thenReturn(List.of(mineLink, otherLink));
+
+        Question live = question(900L, "exam-q900");
+        Question otherQuestion = question(902L, "exam-q902");
+        when(questionRepository.findAllById(any())).thenReturn(List.of(live, otherQuestion));
+        when(wordTagRepository.findAllByOrderByIdAscIncludingDeleted()).thenReturn(List.of());
+        when(wordTagLinkRepository.findAllByOrderByIdAscIncludingDeleted()).thenReturn(List.of());
+
+        SyncDtos.PullResponse content = service.content(null);
+
+        assertThat(content.full()).isTrue();
+        assertThat(content.profile()).isNull();
+        assertThat(content.attempts()).isEmpty();
+        assertThat(content.attemptQuestions()).isEmpty();
+        assertThat(content.conceptNodes()).hasSize(1);
+        // 公开内容不按账号过滤：未登录也能拿到全部在册试卷与题目。
+        assertThat(content.papers()).hasSize(2);
+        assertThat(content.paperQuestions()).hasSize(2);
+        assertThat(content.questions()).hasSize(2);
+        assertThat(content.dictionaryWords()).isEmpty();
+        // 未触碰个人历史与 profile 查询。
+        org.mockito.Mockito.verify(attemptRepository, org.mockito.Mockito.never())
+                .findByUserIdOrderByIdAsc(any());
+    }
+
+    @Test
+    void publicContentPullIncludesDictionaryWordsAndFiltersBySince() {
+        Instant since = Instant.now().minus(60, ChronoUnit.SECONDS);
+        DictionaryWord fresh = dictionaryWord(31L, "newword", DictionaryType.EN_ZH);
+        stampUpdated(fresh, Instant.now());
+        DictionaryWord stale = dictionaryWord(32L, "oldword", DictionaryType.EN_ZH);
+        stampUpdated(stale, since.minusSeconds(3600));
+        DictionaryWord tombstone = dictionaryWord(33L, "goneword", DictionaryType.EN_ZH);
+        tombstone.setDeleted(1);
+        stampUpdated(tombstone, since.minusSeconds(3600));
+        when(dictionaryWordRepository.findAllByOrderByIdAsc())
+                .thenReturn(List.of(fresh, stale, tombstone));
+        when(conceptNodeRepository.findAllByOrderByPathAscSortOrderAscIdAsc()).thenReturn(List.of());
+        when(paperRepository.findAllByOrderByIdAsc()).thenReturn(List.of());
+        when(wordTagRepository.findAllByOrderByIdAscIncludingDeleted()).thenReturn(List.of());
+        when(wordTagLinkRepository.findAllByOrderByIdAscIncludingDeleted()).thenReturn(List.of());
+
+        SyncDtos.PullResponse content = service.content(since);
+
+        assertThat(content.dictionaryWords())
+                .extracting(SyncDtos.DictionaryWordRow::word)
+                .containsExactlyInAnyOrder("newword", "goneword");
+        assertThat(content.dictionaryWords()).anyMatch(row -> row.deleted() == 1);
+        // 全量拉取应拿到全部缓存单词。
+        SyncDtos.PullResponse full = service.content(null);
+        assertThat(full.dictionaryWords()).hasSize(3);
+    }
+
+    @Test
+    void pushWordsInsertsMissingAndKeepsExisting() {
+        DictionaryWord existing = dictionaryWord(41L, "apple", DictionaryType.EN_ZH);
+        stampUpdated(existing, Instant.now().minusSeconds(300));
+        when(dictionaryWordRepository
+                .findFirstByWordLowerAndDictionaryTypeOrderByIdDesc("apple", DictionaryType.EN_ZH))
+                .thenReturn(Optional.of(existing));
+        when(dictionaryWordRepository
+                .findFirstByWordLowerAndDictionaryTypeOrderByIdDesc("newword", DictionaryType.EN_ZH))
+                .thenReturn(Optional.empty());
+        when(dictionaryWordRepository.saveAndFlush(any(DictionaryWord.class)))
+                .thenAnswer(invocation -> {
+                    DictionaryWord saved = invocation.getArgument(0);
+                    setEntityId(saved, 77L);
+                    return saved;
+                });
+
+        SyncDtos.DictionaryWordRow appleRow = new SyncDtos.DictionaryWordRow(
+                -1L, YoudaoOnlineDictionaryProvider.syntheticId("apple"), "Apple", "apple",
+                "EN_ZH", "youdao-online", "en", "en2ch", "ˈæpl", "ˈæpl",
+                "[\"ˈæpl\"]", "[{\"index\":0,\"text\":\"n. 苹果\"}]", "[]", "[]", "[]", "[]",
+                Instant.now(), 0);
+        SyncDtos.DictionaryWordRow newRow = new SyncDtos.DictionaryWordRow(
+                -2L, YoudaoOnlineDictionaryProvider.syntheticId("newword"), "newword", "newword",
+                "EN_ZH", "youdao-online", "en", "en2ch", "", "",
+                "[]", "[{\"index\":0,\"text\":\"n. 新词\"}]", "[]", "[]", "[]", "[]",
+                Instant.now(), 0);
+
+        SyncDtos.PushWordsResponse response = service.pushWords(
+                new SyncDtos.PushWordsRequest(List.of(appleRow, newRow)));
+
+        assertThat(response.received()).isEqualTo(2);
+        assertThat(response.inserted()).isEqualTo(1);
+        assertThat(response.words()).extracting(SyncDtos.DictionaryWordRow::word)
+                .containsExactly("apple", "newword");
+        // 已存在的 apple 不被覆盖，新词由服务端生成 id。
+        assertThat(response.words().get(0).id()).isEqualTo(41L);
+        assertThat(response.words().get(1).id()).isEqualTo(77L);
+        ArgumentCaptor<DictionaryWord> captor = ArgumentCaptor.forClass(DictionaryWord.class);
+        verify(dictionaryWordRepository).saveAndFlush(captor.capture());
+        DictionaryWord saved = captor.getValue();
+        assertThat(saved.getWordLower()).isEqualTo("newword");
+        assertThat(saved.getDictionaryType()).isEqualTo(DictionaryType.EN_ZH);
+        assertThat(saved.getEntryId())
+                .isEqualTo(YoudaoOnlineDictionaryProvider.syntheticId("newword"));
+    }
+
+    @Test
     void pullOnlySeesOwnPapersAndAttempts() {
         // 其他用户的试卷/作答根本不该被查询：pull 只按 userId 查 paper/attempt。
         when(paperRepository.findByUserIdAndDeletedOrderByIdDesc(USER_ID, 0)).thenReturn(List.of());
@@ -296,6 +426,25 @@ class SyncServiceTest {
         node.setDepth(parentId == null ? 0 : 1);
         node.setSortOrder(0);
         return node;
+    }
+
+    private static DictionaryWord dictionaryWord(Long id, String word, DictionaryType type) {
+        DictionaryWord row = new DictionaryWord();
+        setEntityId(row, id);
+        row.setEntryId(YoudaoOnlineDictionaryProvider.syntheticId(word));
+        row.setWord(word);
+        row.setWordLower(word);
+        row.setDictionaryType(type);
+        row.setDefinitionSource(YoudaoOnlineDictionaryProvider.PROVIDER_NAME);
+        row.setLanguage("en");
+        row.setDirection(type == DictionaryType.EN_EN ? "en2en" : "en2ch");
+        row.setPhoneticsJson("[]");
+        row.setSensesJson("[]");
+        row.setExamTypesJson("[]");
+        row.setWordFormsJson("[]");
+        row.setPhrasesJson("[]");
+        row.setSynonymsJson("[]");
+        return row;
     }
 
     private static ExamPaper paper(Long id, Long userId) {
