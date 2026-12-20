@@ -21,8 +21,9 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 
 /**
- * Android 离线同步接口。数据面（pull/push）与词库文件下发都要求登录；
- * 客户端把同步时间戳存本地做增量，首次同步全量拉取并下载词库文件。
+ * Android 离线同步接口。公开内容（概念树 / 试卷 / 题库 / 标签 / 词库）无需登录，
+ * 首次进入 App 即可拉取到本地 SQLite；个人数据面（pull/push）要求登录，
+ * 登录只用于同步和查看自己的答题记录。客户端把同步时间戳存本地做增量。
  */
 @RestController
 @RequestMapping("/api/v1/sync")
@@ -38,7 +39,16 @@ public class SyncController {
     }
 
     /**
-     * 增量拉取：{@code since} 省略即全量。响应的 {@code serverTime} 是客户端
+     * 公开内容增量拉取（无需登录）：概念树 + 全站试卷/题目 + 词标签。
+     * {@code since} 省略即全量；响应的 {@code serverTime} 作为下次增量游标。
+     */
+    @GetMapping("/content")
+    public SyncDtos.PullResponse content(@RequestParam(required = false) String since) {
+        return syncService.content(parseInstant(since));
+    }
+
+    /**
+     * 个人数据增量拉取：{@code since} 省略即全量。响应的 {@code serverTime} 是客户端
      * 下次增量的游标（读取前捕获，中途变更的行不会被跳过）。
      */
     @GetMapping("/pull")
@@ -66,6 +76,15 @@ public class SyncController {
                 .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(info.size()))
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(resource);
+    }
+
+    /**
+     * App 上传本地在线查询得到的单词：服务端按 (word_lower, dictionary_type) 查重，
+     * 没有则插入；返回服务端规范行，供 App 回写本地 SQLite。
+     */
+    @PostMapping("/words")
+    public SyncDtos.PushWordsResponse pushWords(@RequestBody SyncDtos.PushWordsRequest request) {
+        return syncService.pushWords(request);
     }
 
     /** 推送一份离线作答：服务器重建 attempt 并复用网页判分链路。 */

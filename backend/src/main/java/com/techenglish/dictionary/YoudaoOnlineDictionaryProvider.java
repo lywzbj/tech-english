@@ -618,7 +618,7 @@ public class YoudaoOnlineDictionaryProvider implements DictionaryProvider {
      * 在线词条没有数据库 id，用词头的小写 SHA-256 前 48 位生成负数稳定 id，
      * 既不与离线正数 id 冲突，也落在 JS 安全整数范围内。
      */
-    static long syntheticId(String word) {
+    public static long syntheticId(String word) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(

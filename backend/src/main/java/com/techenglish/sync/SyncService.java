@@ -4,7 +4,11 @@ import com.techenglish.common.ApiException;
 import com.techenglish.concept.ConceptNode;
 import com.techenglish.concept.ConceptNodeRepository;
 import com.techenglish.dictionary.DictionaryProperties;
+import com.techenglish.dictionary.DictionaryType;
+import com.techenglish.dictionary.DictionaryWord;
+import com.techenglish.dictionary.DictionaryWordRepository;
 import com.techenglish.dictionary.WordTag;
+import com.techenglish.dictionary.YoudaoOnlineDictionaryProvider;
 import com.techenglish.dictionary.WordTagLink;
 import com.techenglish.dictionary.WordTagLinkRepository;
 import com.techenglish.dictionary.WordTagRepository;
@@ -24,6 +28,7 @@ import com.techenglish.identity.IdentityDtos;
 import com.techenglish.question.Question;
 import com.techenglish.question.QuestionRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,8 +37,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -47,6 +56,8 @@ import java.util.stream.Collectors;
 public class SyncService {
 
     private static final int MAX_ELAPSED_SECONDS = 30 * 24 * 3600;
+    private static final Pattern WHITESPACE = Pattern.compile("[\\s\\u00a0\\u200b]+");
+    private static final int MAX_WORD_CHARS = 120;
 
     private final ConceptNodeRepository conceptNodeRepository;
     private final ExamPaperRepository paperRepository;
@@ -56,6 +67,7 @@ public class SyncService {
     private final ExamAttemptQuestionRepository attemptQuestionRepository;
     private final WordTagRepository wordTagRepository;
     private final WordTagLinkRepository wordTagLinkRepository;
+    private final DictionaryWordRepository dictionaryWordRepository;
     private final ExamGradingService gradingService;
     private final ExamPaperService paperService;
     private final AuthService authService;
@@ -63,6 +75,68 @@ public class SyncService {
 
     public SyncDtos.StatusResponse status() {
         return new SyncDtos.StatusResponse(Instant.now(), dataVersion(), youdaoDbInfo());
+    }
+
+    /**
+     * Public content pull used before login: the global concept tree, every
+     * exam paper with its bank questions, and the global word tags. Profile and
+     * attempt history stay empty — those require an authenticated pull.
+     * Soft-deleted papers/links/questions ride along as tombstones so the
+     * client can drop rows that disappeared.
+     */
+    @Transactional(readOnly = true)
+    public SyncDtos.PullResponse content(Instant since) {
+        Instant serverTime = Instant.now();
+
+        List<SyncDtos.ConceptNodeRow> conceptNodes = conceptNodeRepository
+                .findAllByOrderByPathAscSortOrderAscIdAsc().stream()
+                .filter(row -> changed(row.getUpdatedAt(), row.getDeleted(), since))
+                .map(SyncService::toConceptRow).toList();
+
+        List<ExamPaper> papers = paperRepository.findAllByOrderByIdAsc();
+        List<SyncDtos.PaperRow> paperRows = papers.stream()
+                .filter(paper -> changed(paper.getUpdatedAt(), paper.getDeleted(), since))
+                .map(paper -> new SyncDtos.PaperRow(paper.getId(), paper.getName(), paper.getTag(),
+                        paper.getConceptNodeId(), paper.getDurationMinutes(), paper.getTotalScore(),
+                        paper.getUpdatedAt(), paper.getDeleted()))
+                .toList();
+
+        List<ExamPaperQuestion> links = papers.isEmpty() ? List.of()
+                : paperQuestionRepository.findByExamPaperIdIn(
+                        papers.stream().map(ExamPaper::getId).toList());
+        List<SyncDtos.PaperQuestionRow> paperQuestions = links.stream()
+                .filter(row -> changed(row.getUpdatedAt(), row.getDeleted(), since))
+                .map(row -> new SyncDtos.PaperQuestionRow(row.getId(), row.getExamPaperId(),
+                        row.getQuestionId(), row.getScore(), row.getSortOrder(),
+                        row.getUpdatedAt(), row.getDeleted()))
+                .toList();
+
+        Set<Long> questionIds = links.stream()
+                .map(ExamPaperQuestion::getQuestionId).collect(Collectors.toSet());
+        List<SyncDtos.QuestionRow> questions = questionIds.isEmpty() ? List.of()
+                : questionRepository.findAllById(questionIds).stream()
+                .filter(question -> changed(question.getUpdatedAt(), question.getDeleted(), since))
+                .map(SyncService::toQuestionRow).toList();
+
+        List<SyncDtos.WordTagRow> wordTags = wordTagRepository
+                .findAllByOrderByIdAscIncludingDeleted().stream()
+                .filter(tag -> changed(tag.getUpdatedAt(), tag.getDeleted(), since))
+                .map(tag -> new SyncDtos.WordTagRow(tag.getId(), tag.getName(),
+                        tag.getUpdatedAt(), tag.getDeleted()))
+                .toList();
+
+        List<SyncDtos.WordTagLinkRow> wordTagLinks = wordTagLinkRepository
+                .findAllByOrderByIdAscIncludingDeleted().stream()
+                .filter(link -> changed(link.getUpdatedAt(), link.getDeleted(), since))
+                .map(link -> new SyncDtos.WordTagLinkRow(link.getId(), link.getWordId(),
+                        link.getWordHead(), link.getTagId(), link.getUpdatedAt(), link.getDeleted()))
+                .toList();
+
+        List<SyncDtos.DictionaryWordRow> dictionaryWords = dictionaryWords(since);
+
+        return new SyncDtos.PullResponse(serverTime, since == null, null, conceptNodes,
+                paperRows, paperQuestions, questions, wordTags, wordTagLinks,
+                dictionaryWords, List.of(), List.of());
     }
 
     /**
@@ -145,7 +219,148 @@ public class SyncService {
 
         return new SyncDtos.PullResponse(serverTime, since == null, profile, conceptNodes,
                 paperRows, paperQuestions, questions, wordTags, wordTagLinks,
-                attemptRows, attemptQuestions);
+                List.of(), attemptRows, attemptQuestions);
+    }
+
+    /**
+     * App 上传本地在线查询得到的单词：按 (word_lower, dictionary_type) 查重，
+     * 服务端没有则插入，已有则保持原数据不动；返回服务端规范行供 App 回写。
+     */
+    public SyncDtos.PushWordsResponse pushWords(SyncDtos.PushWordsRequest request) {
+        List<SyncDtos.DictionaryWordRow> incoming = request == null || request.words() == null
+                ? List.of() : request.words();
+        int received = incoming.size();
+        int inserted = 0;
+        List<SyncDtos.DictionaryWordRow> accepted = new ArrayList<>();
+        Set<String> seenKeys = new HashSet<>();
+        for (SyncDtos.DictionaryWordRow row : incoming) {
+            if (row == null) {
+                continue;
+            }
+            String word = cleanWord(row.word());
+            if (word.isEmpty()) {
+                continue;
+            }
+            String wordLower = word.toLowerCase(Locale.ROOT);
+            DictionaryType type = parseDictionaryType(row.dictionaryType(), row.direction());
+            String key = wordLower + "\u0000" + type.name();
+            if (!seenKeys.add(key)) {
+                continue;
+            }
+            Optional<DictionaryWord> existing = dictionaryWordRepository
+                    .findFirstByWordLowerAndDictionaryTypeOrderByIdDesc(wordLower, type);
+            if (existing.isPresent()) {
+                // 已有（含软删墓碑）：按“没有该单词才插入”的语义不再写入。
+                if (!isDeleted(existing.get())) {
+                    accepted.add(toDictionaryWordRow(existing.get()));
+                }
+                continue;
+            }
+            DictionaryWord entity = fromDictionaryWordRow(row, word, wordLower, type);
+            try {
+                dictionaryWordRepository.saveAndFlush(entity);
+                inserted++;
+                accepted.add(toDictionaryWordRow(entity));
+            } catch (DataIntegrityViolationException ex) {
+                // 并发上传同一单词时唯一索引兜底：改回读已存在的规范行。
+                dictionaryWordRepository
+                        .findFirstByWordLowerAndDictionaryTypeOrderByIdDesc(wordLower, type)
+                        .filter(rowEntity -> !isDeleted(rowEntity))
+                        .map(SyncService::toDictionaryWordRow)
+                        .ifPresent(accepted::add);
+            }
+        }
+        return new SyncDtos.PushWordsResponse(received, inserted, accepted);
+    }
+
+    /** 主库 dictionary_word 中自 {@code since} 之后变化（或墓碑）的行。 */
+    private List<SyncDtos.DictionaryWordRow> dictionaryWords(Instant since) {
+        return dictionaryWordRepository.findAllByOrderByIdAsc().stream()
+                .filter(row -> changed(row.getUpdatedAt(), valueOrZero(row.getDeleted()), since))
+                .map(SyncService::toDictionaryWordRow)
+                .toList();
+    }
+
+    private static DictionaryWord fromDictionaryWordRow(SyncDtos.DictionaryWordRow row,
+                                                         String word, String wordLower,
+                                                         DictionaryType type) {
+        DictionaryWord entity = new DictionaryWord();
+        Long entryId = row.entryId();
+        entity.setEntryId(entryId == null || entryId == 0L
+                ? YoudaoOnlineDictionaryProvider.syntheticId(word) : entryId);
+        entity.setWord(truncate(word, MAX_WORD_CHARS));
+        entity.setWordLower(truncate(wordLower, MAX_WORD_CHARS));
+        entity.setDictionaryType(type);
+        String source = row.definitionSource() == null ? "" : row.definitionSource().trim();
+        entity.setDefinitionSource(truncate(source.isEmpty()
+                ? YoudaoOnlineDictionaryProvider.PROVIDER_NAME : source, 40));
+        entity.setLanguage(truncate(row.language(), 20));
+        entity.setDirection(truncate(row.direction(), 20));
+        entity.setPhoneticUk(truncate(row.phoneticUk(), 80));
+        entity.setPhoneticUs(truncate(row.phoneticUs(), 80));
+        entity.setPhoneticsJson(jsonOrEmpty(row.phoneticsJson()));
+        entity.setSensesJson(jsonOrEmpty(row.sensesJson()));
+        entity.setExamTypesJson(jsonOrEmpty(row.examTypesJson()));
+        entity.setWordFormsJson(jsonOrEmpty(row.wordFormsJson()));
+        entity.setPhrasesJson(jsonOrEmpty(row.phrasesJson()));
+        entity.setSynonymsJson(jsonOrEmpty(row.synonymsJson()));
+        entity.setDeleted(0);
+        entity.setEnableStatus(0);
+        return entity;
+    }
+
+    private static SyncDtos.DictionaryWordRow toDictionaryWordRow(DictionaryWord row) {
+        return new SyncDtos.DictionaryWordRow(
+                row.getId(), row.getEntryId(), row.getWord(), row.getWordLower(),
+                row.getDictionaryType() == null ? null : row.getDictionaryType().name(),
+                row.getDefinitionSource(), row.getLanguage(), row.getDirection(),
+                row.getPhoneticUk(), row.getPhoneticUs(), row.getPhoneticsJson(),
+                row.getSensesJson(), row.getExamTypesJson(), row.getWordFormsJson(),
+                row.getPhrasesJson(), row.getSynonymsJson(), row.getUpdatedAt(),
+                valueOrZero(row.getDeleted()));
+    }
+
+    private static DictionaryType parseDictionaryType(String value, String direction) {
+        if (value != null && !value.isBlank()) {
+            try {
+                return DictionaryType.valueOf(value.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+                // 未知类型回落按 direction 推断。
+            }
+        }
+        return DictionaryType.fromDirection(direction);
+    }
+
+    private static boolean isDeleted(DictionaryWord row) {
+        return row.getDeleted() != null && row.getDeleted() == 1;
+    }
+
+    private static int valueOrZero(Integer value) {
+        return value == null ? 0 : value;
+    }
+
+    private static String cleanWord(String value) {
+        if (value == null) {
+            return "";
+        }
+        String cleaned = WHITESPACE.matcher(value).replaceAll(" ").trim();
+        int codePoints = cleaned.codePointCount(0, cleaned.length());
+        if (codePoints > MAX_WORD_CHARS) {
+            cleaned = cleaned.substring(0, cleaned.offsetByCodePoints(0, MAX_WORD_CHARS));
+        }
+        return cleaned;
+    }
+
+    private static String jsonOrEmpty(String value) {
+        return value == null || value.isBlank() ? "[]" : value;
+    }
+
+    private static String truncate(String value, int maxChars) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.length() <= maxChars ? trimmed : trimmed.substring(0, maxChars);
     }
 
     /**
@@ -208,6 +423,10 @@ public class SyncService {
                 .forEach(node -> stamps.add(node.getUpdatedAt()));
         questionRepository.findAll().forEach(question -> stamps.add(question.getUpdatedAt()));
         wordTagRepository.findAll().forEach(tag -> stamps.add(tag.getUpdatedAt()));
+        Instant dictionaryMax = dictionaryWordRepository.maxUpdatedAt();
+        if (dictionaryMax != null) {
+            stamps.add(dictionaryMax);
+        }
         for (Instant candidate : stamps) {
             if (candidate.isAfter(max)) {
                 max = candidate;
