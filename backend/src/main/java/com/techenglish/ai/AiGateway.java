@@ -33,6 +33,7 @@ public class AiGateway {
     private static final String PURPOSE_EXAM_IMPORT = "exam-import";
     private static final String PURPOSE_EXAM_GRADE = "exam-grade";
     private static final String PURPOSE_CONCEPT_GEN = "concept-exercise-gen";
+    private static final String PURPOSE_CONCEPT_MEMORY_GEN = "concept-memory-gen";
     /**
      * Output budget for the exam purposes, independent of the global (often small) default.
      * Generous on purpose: a dense chunk (e.g. 10 MCQs with explanations) can run past 3000
@@ -330,6 +331,19 @@ public class AiGateway {
                 conceptGenConverter, "AI 出题失败，请重试", CONCEPT_OUTPUT_TOKENS);
         return new ConceptGenDtos.Response(providerName(), properties.getModel(),
                 promptRegistry.versionLabel(PURPOSE_CONCEPT_GEN),
+                payload.items() == null ? List.of() : payload.items());
+    }
+
+    /**
+     * Generates the web recall-practice set (MCQ / fill-in-blank / sentence
+     * making) in one call. It reuses the concept converter and heavy budget:
+     * up to 30 short items with explanations fit comfortably in 12k tokens.
+     */
+    public ConceptGenDtos.Response generateConceptMemoryExercises(Long userId, Map<String, String> vars) {
+        ConceptGenDtos.Payload payload = callStructuredHeavy(PURPOSE_CONCEPT_MEMORY_GEN, userId, vars,
+                conceptGenConverter, "AI 出题失败，请重试", CONCEPT_OUTPUT_TOKENS);
+        return new ConceptGenDtos.Response(providerName(), properties.getModel(),
+                promptRegistry.versionLabel(PURPOSE_CONCEPT_MEMORY_GEN),
                 payload.items() == null ? List.of() : payload.items());
     }
 

@@ -150,8 +150,25 @@ export interface ConceptExerciseLevel {
   estimatedMinutes: number
 }
 
+export type ConceptExerciseMode = 'FULL' | 'QUICK' | 'MEMORY'
+
+export interface ConceptMemoryMix {
+  questionCount: number
+  mcqCount: number
+  fillBlankCount: number
+  produceCount: number
+}
+
+export interface ConceptMemoryPracticeConfig {
+  minQuestions: number
+  maxQuestions: number
+  defaultQuestions: number
+  mixes: ConceptMemoryMix[]
+}
+
 export interface ConceptExerciseSetSummary {
   id: number
+  mode: ConceptExerciseMode
   difficulty: ConceptExerciseDifficultyCode
   difficultyLabel: string
   totalQuestions: number
@@ -180,6 +197,8 @@ export interface ConceptExerciseSetup {
   recommendedDifficulty: ConceptExerciseDifficultyCode
   aiConfigured: boolean
   levels: ConceptExerciseLevel[]
+  /** 要点记忆练习的滑块范围与各题量对应的题型配比。 */
+  memoryPractice?: ConceptMemoryPracticeConfig
   /** 讲义二级标题对应的细分知识点，以及当前账号的历史正确率。 */
   subPoints: ConceptSubPointStat[]
   sets: ConceptExerciseSetSummary[]
@@ -201,6 +220,7 @@ export interface ConceptExerciseQuestion {
 
 export interface ConceptExerciseSetDetail {
   id: number
+  mode: ConceptExerciseMode
   conceptNodeId: number
   conceptName: string
   difficulty: ConceptExerciseDifficultyCode

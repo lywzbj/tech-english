@@ -139,6 +139,15 @@ export const conceptExerciseApi = {
         { timeout: 300_000 },
       )
       .then((r) => r.data),
+  /** 要点记忆练习：题量 10–30，生成选择题、填空题、造句题混合套卷。 */
+  generateMemory: (nodeId: number, questionCount: number) =>
+    http
+      .post<ConceptExerciseSetDetail>(
+        `/concepts/nodes/${nodeId}/memory-practice`,
+        { questionCount },
+        { timeout: 300_000 },
+      )
+      .then((r) => r.data),
   detail: (setId: number) =>
     http.get<ConceptExerciseSetDetail>(`/concepts/exercises/${setId}`).then((r) => r.data),
   /** 造句/改写由 AI 判分，超时放宽。 */

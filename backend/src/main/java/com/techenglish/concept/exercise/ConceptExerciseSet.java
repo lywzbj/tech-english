@@ -36,6 +36,10 @@ public class ConceptExerciseSet extends BaseEntity {
     @Column(nullable = false, length = 30)
     private ConceptExerciseDifficulty difficulty;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ConceptExerciseMode mode = ConceptExerciseMode.FULL;
+
     @Column(name = "total_questions", nullable = false)
     private int totalQuestions;
 

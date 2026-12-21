@@ -5,8 +5,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.techenglish.ai.AiDtos;
 import com.techenglish.ai.AiGateway;
+import com.techenglish.ai.AiProperties;
 import com.techenglish.ai.ConceptGenDtos;
 import com.techenglish.ai.GrammarGenDtos;
+import com.techenglish.ai.PromptRegistry;
 import com.techenglish.common.ApiException;
 import com.techenglish.concept.ConceptNode;
 import com.techenglish.concept.ConceptNodeRepository;
@@ -32,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -67,6 +70,17 @@ public class ConceptExerciseService {
     private static final int MAX_EXISTING_CHARS = 3000;
     private static final String JUDGE_DEGRADED_FEEDBACK =
             "AI 判分暂不可用，已按 0 分计，请参考参考答案自评。";
+    private static final String QUICK_PROMPT_PURPOSE = "concept-quick-practice-gen";
+    private static final int QUICK_MIN_QUESTIONS = 5;
+    private static final int QUICK_MAX_QUESTIONS = 20;
+    private static final int QUICK_OUTPUT_PER_QUESTION = 260;
+    private static final int QUICK_OUTPUT_FLOOR = 500;
+    private static final int QUICK_OUTPUT_CAP = 12_000;
+    private static final String MEMORY_PROMPT_PURPOSE = "concept-memory-gen";
+    private static final Pattern BLANK_MARKER = Pattern.compile("_{3,}");
+    private static final String FILL_ANSWER_SEPARATOR = "~";
+    private static final int MAX_FILL_VARIANTS = 6;
+    private static final int MAX_FILL_VARIANT_CHARS = 200;
 
     private final ConceptNodeRepository nodeRepository;
     private final ConceptExerciseSetRepository setRepository;
@@ -75,6 +89,8 @@ public class ConceptExerciseService {
     private final QuestionAttemptRepository attemptRepository;
     private final LearnerProfileRepository profileRepository;
     private final AiGateway aiGateway;
+    private final AiProperties aiProperties;
+    private final PromptRegistry promptRegistry;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
 
@@ -101,6 +117,7 @@ public class ConceptExerciseService {
                 ConceptExerciseDifficulty.recommendedFor(cefr).name(),
                 aiConfigured,
                 levelDtos(),
+                memoryPracticeConfig(),
                 subPointStats.stream()
                         .map(stat -> new ConceptExerciseDtos.SubPointStatDto(
                                 stat.label(), stat.attempts(), stat.correct(),
@@ -182,11 +199,281 @@ public class ConceptExerciseService {
                 reading.promptVersion());
 
         Long setId = transactionTemplate.execute(status ->
-                saveSet(userId, nodeId, difficulty, cefr, items, provider, model, promptVersion));
+                saveSet(userId, nodeId, difficulty, cefr, items, provider, model, promptVersion,
+                        ConceptExerciseMode.FULL));
         if (setId == null) {
             throw new IllegalStateException("Concept exercise set was not saved");
         }
         return detail(userId, setId);
+    }
+
+    // ---- Web recall practice (memory mode) --------------------------------
+
+    /**
+     * Generates a "要点记忆练习" set: MCQ, fill-in-blank and sentence-making
+     * items focused on memorizing the lecture's key points. The question count
+     * (10..30) and its exact type split come from {@link ConceptMemoryMix}.
+     */
+    public ConceptExerciseDtos.SetDetail generateMemory(Long userId, Long nodeId,
+                                                        Integer requestedCount) {
+        ConceptNode node = requireKnowledgeNode(nodeId);
+        if (!ConceptMemoryMix.inRange(requestedCount)) {
+            throw ApiException.badRequest("CONCEPT_MEMORY_COUNT_INVALID",
+                    "出题数量需在 " + ConceptMemoryMix.MIN_QUESTIONS + "–"
+                            + ConceptMemoryMix.MAX_QUESTIONS + " 之间");
+        }
+        int count = requestedCount;
+        ConceptMemoryMix.Mix mix = ConceptMemoryMix.of(count);
+        requireAiConfigured();
+
+        String cefr = cefrOf(userId);
+        ConceptExerciseDifficulty difficulty = ConceptExerciseDifficulty.recommendedFor(cefr);
+        String techStack = profileRepository.findByUserId(userId)
+                .map(LearnerProfile::getTechStack)
+                .orElse("");
+        List<String> recent = recentPrompts(userId, nodeId);
+        List<ConceptSubPointStats> subPointStats = subPointStats(userId, node);
+
+        SectionResult section = generateMemorySection(userId, node, difficulty, cefr, techStack,
+                mix, recent, subPointStats);
+
+        Long setId = transactionTemplate.execute(status ->
+                saveSet(userId, nodeId, difficulty, cefr, section.items(), section.provider(),
+                        section.model(), section.promptVersion(), ConceptExerciseMode.MEMORY));
+        if (setId == null) {
+            throw new IllegalStateException("Concept memory practice set was not saved");
+        }
+        return detail(userId, setId);
+    }
+
+    private SectionResult generateMemorySection(Long userId, ConceptNode node,
+                                                ConceptExerciseDifficulty difficulty,
+                                                String cefr, String techStack,
+                                                ConceptMemoryMix.Mix mix, List<String> recent,
+                                                List<ConceptSubPointStats> subPointStats) {
+        List<String> subPoints = subPointStats.stream().map(ConceptSubPointStats::label).toList();
+        List<ConceptGenDtos.GenItem> accepted = new ArrayList<>();
+        Set<String> seen = recent.stream()
+                .map(this::promptKey)
+                .collect(Collectors.toCollection(HashSet::new));
+        String existing = joinPrompts(recent);
+        String provider = "";
+        String model = "";
+        String promptVersion = "";
+
+        for (int attempt = 0; attempt < GENERATION_ATTEMPTS; attempt++) {
+            ConceptGenDtos.Response response = callMemoryGeneration(userId, node, difficulty, cefr,
+                    techStack, mix, existing, subPointStats);
+            provider = response.provider();
+            model = response.model();
+            promptVersion = response.promptVersion();
+            for (ConceptGenDtos.GenItem raw : response.items()) {
+                ConceptGenDtos.GenItem valid = validateMemoryItem(raw, subPoints);
+                if (valid != null && seen.add(promptKey(valid.prompt()))) {
+                    accepted.add(valid);
+                }
+            }
+            if (memoryComplete(accepted, mix)) {
+                break;
+            }
+            existing = appendPrompts(existing, accepted.stream()
+                    .map(ConceptGenDtos.GenItem::prompt)
+                    .toList());
+        }
+
+        if (!memoryComplete(accepted, mix)) {
+            throw ApiException.unavailable("AI 出题数量或质量不达标，请重试");
+        }
+        List<ConceptGenDtos.GenItem> trimmed = new ArrayList<>();
+        addUpTo(trimmed, accepted, "MCQ", mix.mcqCount());
+        addUpTo(trimmed, accepted, "FILL_BLANK", mix.fillBlankCount());
+        addUpTo(trimmed, accepted, "PRODUCE", mix.produceCount());
+        return new SectionResult(trimmed, provider, model, promptVersion);
+    }
+
+    private ConceptGenDtos.Response callMemoryGeneration(Long userId, ConceptNode node,
+                                                          ConceptExerciseDifficulty difficulty,
+                                                          String cefr, String techStack,
+                                                          ConceptMemoryMix.Mix mix, String existing,
+                                                          List<ConceptSubPointStats> subPointStats) {
+        Map<String, String> vars = new HashMap<>();
+        vars.put("concept", node.getName());
+        vars.put("summary", nullToEmpty(node.getSummary()));
+        vars.put("difficultyLabel", difficulty.getLabel());
+        vars.put("difficultyTarget", difficulty.getTarget());
+        vars.put("difficultyCefr", difficulty.getCefrHint());
+        vars.put("learnerLevel", cefr);
+        vars.put("questionCount", String.valueOf(mix.questionCount()));
+        vars.put("requirements", memoryRequirements(mix));
+        vars.put("techStack", nullToEmpty(techStack));
+        vars.put("subPoints", ConceptSubPointPlanner.promptBlock(subPointStats, mix.questionCount()));
+        vars.put("existing", existing);
+        vars.put("lecture", lectureExcerpt(node.getContentMd()));
+        return aiGateway.generateConceptMemoryExercises(userId, vars);
+    }
+
+    private String memoryRequirements(ConceptMemoryMix.Mix mix) {
+        return "MCQ: " + mix.mcqCount()
+                + "; FILL_BLANK: " + mix.fillBlankCount()
+                + "; PRODUCE: " + mix.produceCount();
+    }
+
+    private boolean memoryComplete(List<ConceptGenDtos.GenItem> accepted, ConceptMemoryMix.Mix mix) {
+        return countType(accepted, "MCQ") >= mix.mcqCount()
+                && countType(accepted, "FILL_BLANK") >= mix.fillBlankCount()
+                && countType(accepted, "PRODUCE") >= mix.produceCount();
+    }
+
+    // ---- App direct quick practice ----------------------------------------
+
+    /**
+     * Builds the prompt and generation limits for the Android app to call the
+     * OpenAI-compatible provider configured inside the app bundle. Model
+     * connection settings (base URL, model, API key) are never returned by the
+     * server, and this method never calls the model itself.
+     */
+    public ConceptExerciseDtos.QuickPrepareResponse prepareQuickPractice(
+            Long userId, Long nodeId, Integer requestedCount) {
+        int count = requireQuickCount(requestedCount);
+        ConceptNode node = requireKnowledgeNode(nodeId);
+
+        String cefr = cefrOf(userId);
+        ConceptExerciseDifficulty difficulty = ConceptExerciseDifficulty.recommendedFor(cefr);
+        String techStack = profileRepository.findByUserId(userId)
+                .map(LearnerProfile::getTechStack)
+                .orElse("");
+        List<ConceptSubPointStats> stats = subPointStats(userId, node);
+        int mcqCount = quickMcqCount(count);
+        int trueFalseCount = count - mcqCount;
+
+        Map<String, String> vars = new HashMap<>();
+        vars.put("concept", node.getName());
+        vars.put("summary", nullToEmpty(node.getSummary()));
+        vars.put("difficultyLabel", difficulty.getLabel());
+        vars.put("difficultyTarget", difficulty.getTarget());
+        vars.put("difficultyCefr", difficulty.getCefrHint());
+        vars.put("learnerLevel", cefr);
+        vars.put("questionCount", String.valueOf(count));
+        vars.put("requirements", "MCQ: " + mcqCount + "; TRUE_FALSE: " + trueFalseCount);
+        vars.put("techStack", nullToEmpty(techStack));
+        vars.put("subPoints", ConceptSubPointPlanner.promptBlock(stats, count));
+        vars.put("existing", joinPrompts(recentPrompts(userId, nodeId)));
+        vars.put("lecture", lectureExcerpt(nullToEmpty(node.getContentMd())));
+
+        return new ConceptExerciseDtos.QuickPrepareResponse(
+                node.getId(),
+                node.getName(),
+                count,
+                difficulty.name(),
+                difficulty.getLabel(),
+                promptRegistry.versionLabel(QUICK_PROMPT_PURPOSE),
+                quickOutputBudget(count),
+                Math.max(30, aiProperties.getHeavyTimeoutSeconds()),
+                mcqCount,
+                trueFalseCount,
+                promptRegistry.systemPrompt(QUICK_PROMPT_PURPOSE),
+                promptRegistry.render(QUICK_PROMPT_PURPOSE, vars));
+    }
+
+    /**
+     * Persists questions generated by the app directly. Every item is revalidated
+     * here with the same objective-question rules used by server-side generation;
+     * the set then uses the normal detail/submit/history endpoints.
+     */
+    public ConceptExerciseDtos.SetDetail saveQuickPractice(
+            Long userId, Long nodeId, ConceptExerciseDtos.QuickSaveRequest request) {
+        if (request == null) {
+            throw quickInvalid("缺少练习内容");
+        }
+        int count = requireQuickCount(request.questionCount());
+        if (request.questions() == null || request.questions().size() != count) {
+            throw quickInvalid("题目数量与请求不一致");
+        }
+        String promptVersion = clean(request.promptVersion(), 40);
+        if (promptVersion == null) {
+            throw quickInvalid("缺少提示词版本");
+        }
+        ConceptNode node = requireKnowledgeNode(nodeId);
+        List<String> subPoints = ConceptSubPointExtractor.fromLecture(
+                node.getContentMd(), node.getName());
+        int expectedMcq = quickMcqCount(count);
+        int expectedTrueFalse = count - expectedMcq;
+        int actualMcq = 0;
+        int actualTrueFalse = 0;
+        List<ConceptGenDtos.GenItem> accepted = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+
+        for (int i = 0; i < request.questions().size(); i++) {
+            ConceptExerciseDtos.QuickQuestion raw = request.questions().get(i);
+            int number = i + 1;
+            if (raw == null) {
+                throw quickInvalid("第 " + number + " 题为空");
+            }
+            String type = normalizeType(raw.type());
+            if (!"MCQ".equals(type) && !"TRUE_FALSE".equals(type)) {
+                throw quickInvalid("第 " + number + " 题题型不支持，只能生成选择题或判断题");
+            }
+            ConceptGenDtos.GenItem candidate = new ConceptGenDtos.GenItem(
+                    type,
+                    raw.prompt(),
+                    raw.options(),
+                    raw.answer(),
+                    raw.explanation(),
+                    "",
+                    List.of(),
+                    raw.subPoint());
+            ConceptGenDtos.GenItem valid = validateObjectiveItem(candidate, subPoints);
+            if (valid == null) {
+                throw quickInvalid("第 " + number + " 题的选项、答案、解析或细分点不合法");
+            }
+            if (!seen.add(promptKey(valid.prompt()))) {
+                throw quickInvalid("第 " + number + " 题与前面的题目重复");
+            }
+            if ("MCQ".equals(valid.type())) {
+                actualMcq++;
+            } else {
+                actualTrueFalse++;
+            }
+            accepted.add(valid);
+        }
+        if (actualMcq != expectedMcq || actualTrueFalse != expectedTrueFalse) {
+            throw quickInvalid("选择题和判断题数量需分别为 "
+                    + expectedMcq + " 道和 " + expectedTrueFalse + " 道");
+        }
+
+        String cefr = cefrOf(userId);
+        ConceptExerciseDifficulty difficulty = ConceptExerciseDifficulty.recommendedFor(cefr);
+        String provider = aiProperties.getProvider();
+        String model = aiProperties.getModel();
+        Long setId = transactionTemplate.execute(status ->
+                saveSet(userId, nodeId, difficulty, cefr, accepted, provider, model, promptVersion,
+                        ConceptExerciseMode.QUICK));
+        if (setId == null) {
+            throw new IllegalStateException("Concept quick practice set was not saved");
+        }
+        return detail(userId, setId);
+    }
+
+    private int requireQuickCount(Integer requested) {
+        if (requested == null || requested < QUICK_MIN_QUESTIONS
+                || requested > QUICK_MAX_QUESTIONS) {
+            throw quickInvalid("出题数量需在 " + QUICK_MIN_QUESTIONS + "–"
+                    + QUICK_MAX_QUESTIONS + " 之间");
+        }
+        return requested;
+    }
+
+    private int quickMcqCount(int total) {
+        return (total * 3 + 2) / 5;
+    }
+
+    private int quickOutputBudget(int questionCount) {
+        int needed = questionCount * QUICK_OUTPUT_PER_QUESTION + QUICK_OUTPUT_FLOOR;
+        return Math.min(QUICK_OUTPUT_CAP, Math.max(aiProperties.getMaxOutputTokens(), needed));
+    }
+
+    private ApiException quickInvalid(String message) {
+        return ApiException.badRequest("CONCEPT_QUICK_PRACTICE_INVALID", message);
     }
 
     private SectionResult generateObjective(Long userId, ConceptNode node,
@@ -328,6 +615,8 @@ public class ConceptExerciseService {
                 results.add(gradeComposite(question, index, answer));
             } else if ("MCQ".equals(question.getType()) || "TRUE_FALSE".equals(question.getType())) {
                 results.add(gradeChoice(question, index, answer));
+            } else if ("FILL_BLANK".equals(question.getType())) {
+                results.add(gradeFillBlank(question, index, answer));
             } else if (answer.isBlank()) {
                 results.add(openResult(question, index, answer, false, 0,
                         "未作答，本题按 0 分计。"));
@@ -381,6 +670,38 @@ public class ConceptExerciseService {
                 question.getType(),
                 question.getPrompt(),
                 readOptions(question.getOptionsJson()),
+                answer,
+                question.getAnswer(),
+                correct,
+                correct ? 1 : 0,
+                1,
+                feedback,
+                nullToEmpty(question.getExplanation()),
+                "RULE",
+                null,
+                List.of(),
+                question.getSubPoint());
+    }
+
+    private ConceptExerciseDtos.ResultItem gradeFillBlank(Question question, int index, String answer) {
+        boolean correct = false;
+        if (!answer.isBlank() && question.getAnswer() != null) {
+            String given = normalize(answer);
+            for (String variant : question.getAnswer().split(FILL_ANSWER_SEPARATOR)) {
+                if (!variant.isBlank() && normalize(variant).equals(given)) {
+                    correct = true;
+                    break;
+                }
+            }
+        }
+        String feedback = correct
+                ? "回答正确。"
+                : answer.isBlank() ? "未作答，见解析。" : "回答错误，见解析。";
+        return new ConceptExerciseDtos.ResultItem(
+                index,
+                question.getType(),
+                question.getPrompt(),
+                List.of(),
                 answer,
                 question.getAnswer(),
                 correct,
@@ -511,6 +832,83 @@ public class ConceptExerciseService {
     }
 
     // ---- Validation -------------------------------------------------------
+
+    private ConceptGenDtos.GenItem validateMemoryItem(ConceptGenDtos.GenItem raw,
+                                                      List<String> subPoints) {
+        if (raw == null) {
+            return null;
+        }
+        String type = normalizeType(raw.type());
+        if (!Set.of("MCQ", "FILL_BLANK", "PRODUCE").contains(type)) {
+            return null;
+        }
+        if ("MCQ".equals(type) || "PRODUCE".equals(type)) {
+            return validateObjectiveItem(raw, subPoints);
+        }
+        String subPoint = ConceptSubPointExtractor.match(raw.subPoint(), subPoints);
+        if (subPoint == null) {
+            return null;
+        }
+        String prompt = clean(raw.prompt(), MAX_PROMPT_CHARS);
+        String explanation = clean(raw.explanation(), MAX_EXPLANATION_CHARS);
+        if (prompt == null || explanation == null || !singleBlank(prompt)) {
+            return null;
+        }
+        if (!cleanOptions(raw.options()).isEmpty()) {
+            return null;
+        }
+        if (raw.material() != null && !raw.material().isBlank()) {
+            return null;
+        }
+        if (raw.subQuestions() != null && !raw.subQuestions().isEmpty()) {
+            return null;
+        }
+        String answer = canonicalFillAnswer(raw.answer());
+        if (answer == null) {
+            return null;
+        }
+        return new ConceptGenDtos.GenItem("FILL_BLANK", prompt, List.of(), answer, explanation,
+                "", List.of(), subPoint);
+    }
+
+    /** Exactly one blank marker `___`; multiple blanks make rule grading ambiguous. */
+    private boolean singleBlank(String prompt) {
+        Matcher matcher = BLANK_MARKER.matcher(prompt);
+        return matcher.find() && !matcher.find();
+    }
+
+    /**
+     * Canonicalizes `~`-separated accepted answers: trims, drops empty parts,
+     * dedupes case/whitespace-insensitively and returns null when nothing valid
+     * remains or more than {@value #MAX_FILL_VARIANTS} variants are supplied.
+     */
+    private String canonicalFillAnswer(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String[] parts = raw.split(FILL_ANSWER_SEPARATOR, -1);
+        if (parts.length > MAX_FILL_VARIANTS) {
+            return null;
+        }
+        List<String> variants = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String part : parts) {
+            String value = part == null ? "" : part.strip();
+            if (value.isEmpty()) {
+                continue;
+            }
+            if (value.length() > MAX_FILL_VARIANT_CHARS) {
+                return null;
+            }
+            if (seen.add(normalize(value))) {
+                variants.add(value);
+            }
+        }
+        if (variants.isEmpty() || variants.size() > MAX_FILL_VARIANTS) {
+            return null;
+        }
+        return String.join(FILL_ANSWER_SEPARATOR, variants);
+    }
 
     private ConceptGenDtos.GenItem validateObjectiveItem(ConceptGenDtos.GenItem raw,
                                                           List<String> subPoints) {
@@ -649,11 +1047,12 @@ public class ConceptExerciseService {
 
     private Long saveSet(Long userId, Long nodeId, ConceptExerciseDifficulty difficulty, String cefr,
                          List<ConceptGenDtos.GenItem> items, String provider, String model,
-                         String promptVersion) {
+                         String promptVersion, ConceptExerciseMode mode) {
         ConceptExerciseSet set = new ConceptExerciseSet();
         set.setUserId(userId);
         set.setConceptNodeId(nodeId);
         set.setDifficulty(difficulty);
+        set.setMode(mode == null ? ConceptExerciseMode.FULL : mode);
         set.setTotalQuestions(items.size());
         set.setMaxScore(items.stream().mapToInt(this::maxScore).sum());
         set.setLearnerLevel(cefr);
@@ -758,6 +1157,7 @@ public class ConceptExerciseService {
     private ConceptExerciseDtos.SetSummary toSummary(ConceptExerciseSet set, int historyCount) {
         return new ConceptExerciseDtos.SetSummary(
                 set.getId(),
+                set.getMode().name(),
                 set.getDifficulty().name(),
                 set.getDifficulty().getLabel(),
                 set.getTotalQuestions(),
@@ -823,6 +1223,7 @@ public class ConceptExerciseService {
                 .orElse("已删除的知识点");
         return new ConceptExerciseDtos.SetDetail(
                 set.getId(),
+                set.getMode().name(),
                 set.getConceptNodeId(),
                 conceptName,
                 set.getDifficulty().name(),
@@ -845,6 +1246,19 @@ public class ConceptExerciseService {
                                 sub.stem(),
                                 sub.options() == null ? List.of() : sub.options()))
                         .toList());
+    }
+
+    private ConceptExerciseDtos.MemoryPracticeConfig memoryPracticeConfig() {
+        List<ConceptExerciseDtos.MemoryMixDto> mixes = ConceptMemoryMix.all().stream()
+                .map(mix -> new ConceptExerciseDtos.MemoryMixDto(
+                        mix.questionCount(), mix.mcqCount(),
+                        mix.fillBlankCount(), mix.produceCount()))
+                .toList();
+        return new ConceptExerciseDtos.MemoryPracticeConfig(
+                ConceptMemoryMix.MIN_QUESTIONS,
+                ConceptMemoryMix.MAX_QUESTIONS,
+                ConceptMemoryMix.DEFAULT_QUESTIONS,
+                mixes);
     }
 
     private List<ConceptExerciseDtos.LevelDto> levelDtos() {
@@ -992,6 +1406,8 @@ public class ConceptExerciseService {
             case "MCQ", "MULTIPLE_CHOICE", "SINGLE_CHOICE" -> "MCQ";
             case "TRUE_FALSE", "TRUEFALSE", "TF", "JUDGEMENT", "JUDGMENT" -> "TRUE_FALSE";
             case "PRODUCE", "MAKE_SENTENCE", "SENTENCE_MAKING" -> "PRODUCE";
+            case "FILL_BLANK", "FILL", "BLANK", "FILL_BLANKS",
+                 "FILL_IN_BLANK", "FILL_IN_THE_BLANK" -> "FILL_BLANK";
             case "TRANSFORM", "REWRITE" -> "TRANSFORM";
             case "CLOZE", "CLOSE" -> "CLOZE";
             case "READING", "READING_COMPREHENSION" -> "READING";

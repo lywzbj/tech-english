@@ -91,4 +91,30 @@ interface TechApi {
 
     @GET("api/v1/vocabulary/lookup")
     suspend fun vocabularyLookup(@Query("word") word: String): VocabLookupResponse
+
+    // ---- concept quick practice（需登录；模型由 App 直连） ----
+
+    @GET("api/v1/concepts/nodes/{id}/exercises")
+    suspend fun conceptExerciseSetup(@Path("id") id: Long): ConceptExerciseSetupResponse
+
+    @POST("api/v1/concepts/nodes/{id}/quick-practice/prepare")
+    suspend fun prepareQuickPractice(
+        @Path("id") id: Long,
+        @Body body: QuickPracticePrepareRequest,
+    ): QuickPracticePrepareResponse
+
+    @POST("api/v1/concepts/nodes/{id}/quick-practice")
+    suspend fun saveQuickPractice(
+        @Path("id") id: Long,
+        @Body body: QuickPracticeSaveRequest,
+    ): ConceptExerciseSetDetail
+
+    @GET("api/v1/concepts/exercises/{setId}")
+    suspend fun conceptExerciseDetail(@Path("setId") setId: Long): ConceptExerciseSetDetail
+
+    @POST("api/v1/concepts/exercises/{setId}/attempts")
+    suspend fun submitConceptExercise(
+        @Path("setId") setId: Long,
+        @Body body: ConceptSubmitRequest,
+    ): ConceptSubmitResponse
 }

@@ -1,6 +1,8 @@
 package com.techenglish.concept.exercise;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -27,8 +29,26 @@ public final class ConceptExerciseDtos {
             String recommendedDifficulty,
             boolean aiConfigured,
             List<LevelDto> levels,
+            MemoryPracticeConfig memoryPractice,
             List<SubPointStatDto> subPoints,
             List<SetSummary> sets
+    ) {
+    }
+
+    /** Slider bounds and exact type split preview for the web recall practice. */
+    public record MemoryPracticeConfig(
+            int minQuestions,
+            int maxQuestions,
+            int defaultQuestions,
+            List<MemoryMixDto> mixes
+    ) {
+    }
+
+    public record MemoryMixDto(
+            int questionCount,
+            int mcqCount,
+            int fillBlankCount,
+            int produceCount
     ) {
     }
 
@@ -65,6 +85,8 @@ public final class ConceptExerciseDtos {
     /** One historical set on the difficulty page. */
     public record SetSummary(
             Long id,
+            /** {@code FULL}, {@code QUICK} or {@code MEMORY}. */
+            String mode,
             String difficulty,
             String difficultyLabel,
             int totalQuestions,
@@ -81,6 +103,8 @@ public final class ConceptExerciseDtos {
     /** Answer-free practice payload; only the owner can read it. */
     public record SetDetail(
             Long id,
+            /** {@code FULL}, {@code QUICK} or {@code MEMORY}. */
+            String mode,
             Long conceptNodeId,
             String conceptName,
             String difficulty,
@@ -105,8 +129,69 @@ public final class ConceptExerciseDtos {
     public record SubQuestionView(String stem, List<String> options) {
     }
 
-    /** Difficulty code, e.g. {@code BEGINNER}. */
+    /** Difficulty code, e.g. {@code BEGINNER}. Legacy full-mode request. */
     public record GenerateRequest(@NotBlank @Size(max = 30) String difficulty) {
+    }
+
+    /** Web recall practice: question count chosen from the 10..30 slider. */
+    public record MemoryGenerateRequest(
+            @NotNull @Min(10) @Max(30) Integer questionCount
+    ) {
+    }
+
+    /** App quick practice: asks the server to build the generation prompt. */
+    public record QuickPrepareRequest(
+            @NotNull @Min(5) @Max(20) Integer questionCount
+    ) {
+    }
+
+    /**
+     * Prompt plus generation limits for the app to call its configured
+     * OpenAI-compatible provider directly. Model connection settings (base URL,
+     * model, API key) are embedded in the app at build time and never returned
+     * by the server.
+     */
+    public record QuickPrepareResponse(
+            Long nodeId,
+            String conceptName,
+            int questionCount,
+            String difficulty,
+            String difficultyLabel,
+            String promptVersion,
+            int maxOutputTokens,
+            int timeoutSeconds,
+            int mcqCount,
+            int trueFalseCount,
+            String systemPrompt,
+            String userPrompt
+    ) {
+        @Override
+        public String toString() {
+            return "QuickPrepareResponse[nodeId=" + nodeId
+                    + ", questionCount=" + questionCount
+                    + ", promptVersion=" + promptVersion + "]";
+        }
+    }
+
+    /**
+     * Raw questions parsed by the app from the direct model response. The server
+     * still validates every field, type split and answer before saving.
+     */
+    public record QuickQuestion(
+            @NotBlank @Size(max = 30) String type,
+            @NotBlank @Size(max = 2000) String prompt,
+            @Size(max = 8) List<String> options,
+            @NotBlank @Size(max = 2000) String answer,
+            @NotBlank @Size(max = 600) String explanation,
+            @Size(max = 200) String subPoint
+    ) {
+    }
+
+    public record QuickSaveRequest(
+            @NotNull @Min(5) @Max(20) Integer questionCount,
+            @NotBlank @Size(max = 40) String promptVersion,
+            @NotNull @Size(min = 5, max = 20) List<@Valid QuickQuestion> questions
+    ) {
     }
 
     /**

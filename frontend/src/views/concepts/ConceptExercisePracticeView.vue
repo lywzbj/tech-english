@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Grid } from '@element-plus/icons-vue'
 import QuestionChoice from '@/components/question/QuestionChoice.vue'
 import QuestionComposite from '@/components/question/QuestionComposite.vue'
+import QuestionFillBlank from '@/components/question/QuestionFillBlank.vue'
 import QuestionOpen from '@/components/question/QuestionOpen.vue'
 import ConceptExerciseResult from '@/components/concept/ConceptExerciseResult.vue'
 import ContentDrawer from '@/components/common/ContentDrawer.vue'
@@ -179,11 +180,12 @@ onMounted(load)
       <header class="practice-head card">
         <div class="head-copy">
           <div class="practice-tags">
-            <span class="pill green">{{ paper.difficultyLabel }}</span>
+            <span class="pill green">{{ paper.mode === 'MEMORY' ? '要点记忆' : paper.difficultyLabel }}</span>
             <span class="pill amber">{{ paper.totalQuestions }} 题 · {{ paper.maxScore }} 分</span>
           </div>
           <h1>{{ paper.conceptName }}</h1>
-          <p>客观题按标准答案判分，完形/阅读按小题计分；造句/改写由 AI 点评。</p>
+          <p v-if="paper.mode === 'MEMORY'">选择题、填空题按标准答案判分；造句题由 AI 点评。</p>
+          <p v-else>客观题按标准答案判分，完形/阅读按小题计分；造句/改写由 AI 点评。</p>
         </div>
         <div v-if="!result" class="progress-card">
           <span>已答</span>
@@ -231,6 +233,18 @@ onMounted(load)
               <span class="pill">{{ examTypeLabel(currentQuestion.type) }}</span>
             </template>
           </QuestionChoice>
+
+          <QuestionFillBlank
+            v-else-if="currentQuestion.type === 'FILL_BLANK'"
+            :index="focusIndex + 1"
+            :prompt="currentQuestion.prompt"
+            v-model="answers[currentQuestion.index]"
+            :maxlength="300"
+          >
+            <template #meta>
+              <span class="pill">{{ examTypeLabel(currentQuestion.type) }}</span>
+            </template>
+          </QuestionFillBlank>
 
           <QuestionOpen
             v-else

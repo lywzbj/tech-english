@@ -381,7 +381,7 @@ watch(html, () => nextTick(refreshNoteMarks))
           <div class="study-topbar-actions">
             <el-button size="small" @click="goPractice">
               <el-icon><Tickets /></el-icon>
-              习题练习
+              要点练习
             </el-button>
             <el-button size="small" @click="goEdit">
               <el-icon><Edit /></el-icon>

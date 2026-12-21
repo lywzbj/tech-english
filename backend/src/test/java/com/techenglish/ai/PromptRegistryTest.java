@@ -49,6 +49,7 @@ class PromptRegistryTest {
                 Map.entry("difficultyCefr", "B1"),
                 Map.entry("learnerLevel", "B1"),
                 Map.entry("section", "OBJECTIVE"),
+                Map.entry("questionCount", "10"),
                 Map.entry("requirements", "MCQ: 7; TRUE_FALSE: 3"),
                 Map.entry("subPoints", "- 虚拟语气 | 尚无练习记录 | 权重 1.50 | 本节目标 2 题"),
                 Map.entry("lecture", "If I were you, I would ..."));
@@ -57,7 +58,8 @@ class PromptRegistryTest {
                 .containsExactlyInAnyOrder("explain", "grammar-explain", "writing-review",
                         "question-gen", "exercise-gen", "exercise-judge", "ability-assess",
                         "preview", "note-explain", "vocab-judge", "vocab-scan",
-                        "exam-import", "exam-grade", "concept-exercise-gen");
+                        "exam-import", "exam-grade", "concept-exercise-gen",
+                        "concept-memory-gen", "concept-quick-practice-gen");
 
         for (String purpose : registry.purposes()) {
             assertThat(registry.systemPrompt(purpose))
