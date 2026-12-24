@@ -63,4 +63,23 @@ public interface QuestionAttemptRepository extends JpaRepository<QuestionAttempt
     List<Object[]> conceptSubPointStats(@Param("userId") Long userId,
                                         @Param("domain") String domain,
                                         @Param("setIds") List<Long> setIds);
+
+    /**
+     * 「今日学习」回顾用：按概念知识点聚合所有答错过的题目，返回
+     * {@code [conceptNodeId, subPoint, wrongCount]}。
+     * 排除已删除的套卷与题目，避免旧套卷残留影响当前知识点。
+     */
+    @Query("""
+            select s.conceptNodeId, q.subPoint, count(a.id)
+            from QuestionAttempt a, Question q, ConceptExerciseSet s
+            where a.questionKey = q.questionKey
+              and q.conceptSetId = s.id
+              and a.userId = :userId
+              and a.domain = :domain
+              and a.correct = false
+              and q.deleted = 0
+              and s.deleted = 0
+            group by s.conceptNodeId, q.subPoint
+            """)
+    List<Object[]> conceptWrongByNode(@Param("userId") Long userId, @Param("domain") String domain);
 }

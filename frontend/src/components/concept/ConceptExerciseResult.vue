@@ -17,6 +17,12 @@ const props = defineProps<{
   result: ConceptExerciseSubmitResponse
 }>()
 
+defineSlots<{
+  default?: () => unknown
+  /** 每题卡片底部，供做题记录挂载题目笔记等附加内容。 */
+  'item-footer'?: (props: { item: ConceptExerciseResultItem; index: number }) => unknown
+}>()
+
 const hasComposite = computed(() =>
   props.result.results.some((item) => isCompositeType(item.type)),
 )
@@ -125,6 +131,8 @@ function submittedLabel(value: string): string {
             {{ item.yourAnswer ? 'AI 评语' : '提示' }}：{{ item.feedback }}
           </p>
         </QuestionStem>
+
+        <slot name="item-footer" :item="item" :index="i" />
       </div>
     </div>
 

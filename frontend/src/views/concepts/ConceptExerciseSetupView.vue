@@ -265,6 +265,9 @@ onMounted(load)
               <span class="pill">要点记忆</span>
               <strong>{{ set.totalQuestions }} 题 · {{ set.maxScore }} 分</strong>
               <span class="history-date">生成于 {{ fmtDate(set.createdAt) }}</span>
+              <span v-if="set.draftAnsweredCount" class="pill amber">
+                未交卷 · 已答 {{ set.draftAnsweredCount }} 题
+              </span>
             </div>
             <div class="history-score">
               <span>最佳 <strong>{{ bestScoreLabel(set.bestScore, set.maxScore) }}</strong></span>
@@ -273,7 +276,9 @@ onMounted(load)
             <el-button v-if="set.historyCount > 0" text @click="openHistory(set.id)">
               做题记录 {{ set.historyCount }}
             </el-button>
-            <el-button @click="openSet(set.id)">继续练习</el-button>
+            <el-button @click="openSet(set.id)">
+              {{ set.draftAnsweredCount ? '继续作答' : '继续练习' }}
+            </el-button>
           </div>
         </div>
       </section>

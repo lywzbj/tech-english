@@ -34,6 +34,18 @@ public final class VocabularyDtos {
     public record DueResponse(long dueCount, List<VocabCard> cards) {
     }
 
+    /**
+     * PC 复习队列：先排已到期（含从未复习）的词，再排 24 小时内即将到期的词。
+     * 提前复习即将遗忘的词同样会按评分重新安排间隔。
+     */
+    public record ReviewQueueResponse(
+            long dueCount,
+            long upcomingCount,
+            long neverReviewedCount,
+            List<VocabCard> cards
+    ) {
+    }
+
     public record ReviewRequest(@Min(0) @Max(3) int rating) {
     }
 

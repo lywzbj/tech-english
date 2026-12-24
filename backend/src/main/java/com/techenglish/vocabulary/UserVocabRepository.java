@@ -19,9 +19,17 @@ public interface UserVocabRepository extends JpaRepository<UserVocab, Long> {
     List<UserVocab> findByUserIdAndNextReviewAtLessThanEqualOrderByNextReviewAtAsc(
             Long userId, Instant cutoff, Pageable pageable);
 
+    List<UserVocab> findByUserIdAndNextReviewAtGreaterThanAndNextReviewAtLessThanEqualOrderByNextReviewAtAsc(
+            Long userId, Instant after, Instant until, Pageable pageable);
+
     long countByUserId(Long userId);
 
     long countByUserIdAndNextReviewAtLessThanEqual(Long userId, Instant cutoff);
+
+    long countByUserIdAndNextReviewAtGreaterThanAndNextReviewAtLessThanEqual(
+            Long userId, Instant after, Instant until);
+
+    long countByUserIdAndLastReviewedAtIsNull(Long userId);
 
     long countByUserIdAndStatus(Long userId, VocabStatus status);
 

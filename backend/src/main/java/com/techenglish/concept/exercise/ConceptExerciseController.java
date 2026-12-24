@@ -9,6 +9,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -90,6 +91,15 @@ public class ConceptExerciseController {
                                                      @PathVariable Long setId,
                                                      @Valid @RequestBody ConceptExerciseDtos.SubmitRequest request) {
         return exerciseService.submit(user.id(), setId, request);
+    }
+
+    /** Auto-saves unsubmitted answers so leaving the page does not lose progress. */
+    @PutMapping("/exercises/{setId}/draft")
+    public ConceptExerciseDtos.SaveDraftResponse saveDraft(
+            @AuthenticationPrincipal AuthUser user,
+            @PathVariable Long setId,
+            @Valid @RequestBody ConceptExerciseDtos.SaveDraftRequest request) {
+        return exerciseService.saveDraft(user.id(), setId, request);
     }
 
     /** Every submitted sitting of one set, newest first. */

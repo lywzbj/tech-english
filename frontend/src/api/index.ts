@@ -1,4 +1,4 @@
-import { http } from './http'
+import { getAccessToken, http } from './http'
 import type {
   AiExplainResponse,
   AiStatus,
@@ -10,6 +10,10 @@ import type {
   ConceptExerciseAttemptDetail,
   ConceptExerciseAttemptHistory,
   ConceptExerciseDifficultyCode,
+  ConceptExerciseNote,
+  ConceptExerciseNoteCreateRequest,
+  ConceptExerciseSaveDraftRequest,
+  ConceptExerciseSaveDraftResponse,
   ConceptExerciseSetDetail,
   ConceptExerciseSetup,
   ConceptExerciseSubmitResponse,
@@ -19,6 +23,7 @@ import type {
   ConceptNote,
   ConceptNoteCreateRequest,
   ConceptNoteUpdateRequest,
+  ConceptStudyRecordResponse,
   ConceptTree,
   Dashboard,
   DictionaryEntry,
@@ -73,6 +78,7 @@ import type {
   VocabCard,
   VocabJudgeResponse,
   VocabLookup,
+  VocabReviewQueueResponse,
   VocabScanResponse,
   VocabularyAddRequest,
   VocabularyBatchItem,
@@ -105,6 +111,9 @@ export const authApi = {
 export const conceptApi = {
   tree: () => http.get<ConceptTree>('/concepts/tree').then((r) => r.data),
   node: (id: number) => http.get<ConceptNodeDetail>(`/concepts/nodes/${id}`).then((r) => r.data),
+  /** 打开讲义时记录一次学习，推进艾宾浩斯复习计划。 */
+  study: (id: number) =>
+    http.post<ConceptStudyRecordResponse>(`/concepts/nodes/${id}/study`).then((r) => r.data),
   createDirectory: (body: ConceptDirectoryCreateRequest) =>
     http.post<ConceptNodeDetail>('/concepts/directories', body).then((r) => r.data),
   createNode: (body: ConceptNodeCreateRequest) =>
@@ -159,6 +168,27 @@ export const conceptExerciseApi = {
         { timeout: 180_000 },
       )
       .then((r) => r.data),
+  /** 未交卷作答自动保存；交卷成功后由后端清空。 */
+  saveDraft: (setId: number, body: ConceptExerciseSaveDraftRequest) =>
+    http
+      .put<ConceptExerciseSaveDraftResponse>(`/concepts/exercises/${setId}/draft`, body)
+      .then((r) => r.data),
+  /**
+   * 离开页面的兜底保存：用 keepalive fetch 发送，关闭标签页也能尽量落盘。
+   * 直接走 fetch 是因为需要带内存里的 Authorization 头。
+   */
+  saveDraftKeepalive: (setId: number, body: ConceptExerciseSaveDraftRequest) => {
+    const token = getAccessToken()
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (token) headers.Authorization = `Bearer ${token}`
+    void fetch(`/api/v1/concepts/exercises/${setId}/draft`, {
+      method: 'PUT',
+      keepalive: true,
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify(body),
+    }).catch(() => undefined)
+  },
   /** 某套练习的历次交卷记录（新→旧）。 */
   history: (setId: number) =>
     http
@@ -169,6 +199,26 @@ export const conceptExerciseApi = {
     http
       .get<ConceptExerciseAttemptDetail>(`/concepts/exercises/${setId}/attempts/${attemptId}`)
       .then((r) => r.data),
+  /** 当前用户在这份做题记录上写的题目笔记。 */
+  notes: (setId: number, attemptId: number) =>
+    http
+      .get<{ notes: ConceptExerciseNote[] }>(
+        `/concepts/exercises/${setId}/attempts/${attemptId}/notes`,
+      )
+      .then((r) => r.data.notes),
+  createNote: (setId: number, attemptId: number, body: ConceptExerciseNoteCreateRequest) =>
+    http
+      .post<ConceptExerciseNote>(
+        `/concepts/exercises/${setId}/attempts/${attemptId}/notes`,
+        body,
+      )
+      .then((r) => r.data),
+  updateNote: (noteId: number, content: string) =>
+    http
+      .put<ConceptExerciseNote>(`/concepts/exercise-notes/${noteId}`, { content })
+      .then((r) => r.data),
+  removeNote: (noteId: number) =>
+    http.delete(`/concepts/exercise-notes/${noteId}`).then(() => undefined),
 }
 
 export const grammarApi = {
@@ -269,6 +319,11 @@ export const examsApi = {
 export const vocabularyApi = {
   due: (limit = 20) =>
     http.get<DueVocabResponse>('/vocabulary/due', { params: { limit } }).then((r) => r.data),
+  /** PC 复习队列：已到期 + 24 小时内即将遗忘的单词。 */
+  reviewQueue: (limit = 20) =>
+    http
+      .get<VocabReviewQueueResponse>('/vocabulary/review-queue', { params: { limit } })
+      .then((r) => r.data),
   list: () => http.get<VocabularyListResponse>('/vocabulary').then((r) => r.data),
   add: (payload: VocabularyAddRequest) =>
     http.post<VocabCard>('/vocabulary', payload).then((r) => r.data),

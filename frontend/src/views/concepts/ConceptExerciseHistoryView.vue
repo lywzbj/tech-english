@@ -16,6 +16,7 @@ const loading = ref(true)
 const error = ref('')
 
 const latestPercent = computed(() => history.value?.attempts[0]?.percent ?? 0)
+const draftAnsweredCount = computed(() => history.value?.draft?.answers.length ?? 0)
 
 function fmtDate(value: string): string {
   return dayjs(value).format('YYYY-MM-DD HH:mm')
@@ -96,10 +97,26 @@ onMounted(load)
         </div>
       </header>
 
+      <div v-if="history.draft" class="card draft-card">
+        <div class="draft-copy">
+          <div class="history-tags">
+            <span class="pill amber">未交卷</span>
+            <span class="pill">{{ draftAnsweredCount }} / {{ history.totalQuestions }} 已作答</span>
+          </div>
+          <strong>上次作答尚未交卷</strong>
+          <p>
+            已自动保存于 {{ fmtDate(history.draft.updatedAt) }}；继续作答会恢复已填答案和上次停留的题号。
+          </p>
+        </div>
+        <el-button type="primary" @click="openPractice">继续作答</el-button>
+      </div>
+
       <div v-if="history.attempts.length === 0" class="card empty-history">
-        <strong>还没有做题记录</strong>
+        <strong>{{ history.draft ? '还没有交卷记录' : '还没有做题记录' }}</strong>
         <p>完成并交卷一次后，这里会保留每次的得分和逐题对错。</p>
-        <el-button type="primary" @click="openPractice">开始练习</el-button>
+        <el-button type="primary" @click="openPractice">
+          {{ history.draft ? '继续作答' : '开始练习' }}
+        </el-button>
       </div>
 
       <div v-else class="attempt-list">
@@ -218,6 +235,37 @@ onMounted(load)
   font-size: 13px;
 }
 
+.draft-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 16px;
+  padding: 18px 22px;
+  border-color: var(--amber-line);
+  background: var(--amber-soft);
+}
+
+.draft-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.draft-copy .history-tags {
+  margin-bottom: 0;
+}
+
+.draft-copy strong {
+  font-size: 14px;
+}
+
+.draft-copy p {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
 .empty-history {
   display: grid;
   justify-items: start;
@@ -324,6 +372,11 @@ onMounted(load)
 
   .attempt-percent {
     margin-left: 0;
+  }
+
+  .draft-card {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 </style>

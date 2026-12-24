@@ -214,8 +214,74 @@ class ConceptExerciseServiceTest {
     }
 
     @Test
+    void saveDraftStoresCleanedAnswersAndRestoresThemOnDetail() throws Exception {
+        ConceptExerciseSet set = set(7L, 4);
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(questionRepository.findByConceptSetIdAndDeletedOrderBySortOrderAsc(7L, 0))
+                .thenReturn(List.of(mcqQuestion(1, "option b"), fillBlankQuestion(2, "was~were"),
+                        openQuestion(3), trueFalseQuestion(4, "TRUE")));
+
+        ConceptExerciseDtos.SaveDraftResponse saved = service.saveDraft(1L, 7L,
+                new ConceptExerciseDtos.SaveDraftRequest(List.of(
+                        new ConceptExerciseDtos.AnswerItem(0, "  option b  "),
+                        new ConceptExerciseDtos.AnswerItem(1, "   "),
+                        new ConceptExerciseDtos.AnswerItem(2, "first"),
+                        new ConceptExerciseDtos.AnswerItem(2, "If I were you, I would retry."),
+                        new ConceptExerciseDtos.AnswerItem(99, "ignored")), 99));
+
+        assertThat(saved.answeredCount()).isEqualTo(2);
+        assertThat(saved.savedAt()).isNotNull();
+        assertThat(set.getDraftQuestionIndex()).isEqualTo(3);
+        assertThat(set.getDraftUpdatedAt()).isEqualTo(saved.savedAt());
+        assertThat(set.getDraftAnswersJson())
+                .contains("\"index\":0,\"answer\":\"option b\"")
+                .contains("\"index\":2,\"answer\":\"If I were you, I would retry.\"")
+                .doesNotContain("first", "ignored");
+
+        ConceptExerciseDtos.SetDetail detail = service.detail(1L, 7L);
+
+        assertThat(detail.draft()).isNotNull();
+        assertThat(detail.draft().lastQuestionIndex()).isEqualTo(3);
+        assertThat(detail.draft().updatedAt()).isEqualTo(saved.savedAt());
+        assertThat(detail.draft().answers()).containsExactly(
+                new ConceptExerciseDtos.AnswerItem(0, "option b"),
+                new ConceptExerciseDtos.AnswerItem(2, "If I were you, I would retry."));
+    }
+
+    @Test
+    void saveDraftClearsSnapshotWhenEveryAnswerIsBlankAndChecksOwnership() {
+        ConceptExerciseSet set = set(7L, 4);
+        set.setDraftAnswersJson("[{\"index\":0,\"answer\":\"option b\"}]");
+        set.setDraftQuestionIndex(2);
+        set.setDraftUpdatedAt(Instant.parse("2026-12-08T08:00:00Z"));
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
+        when(questionRepository.findByConceptSetIdAndDeletedOrderBySortOrderAsc(7L, 0))
+                .thenReturn(List.of(mcqQuestion(1, "option b")));
+
+        ConceptExerciseDtos.SaveDraftResponse cleared = service.saveDraft(1L, 7L,
+                new ConceptExerciseDtos.SaveDraftRequest(List.of(
+                        new ConceptExerciseDtos.AnswerItem(0, "   ")), 0));
+
+        assertThat(cleared.answeredCount()).isZero();
+        assertThat(cleared.savedAt()).isNull();
+        assertThat(set.getDraftAnswersJson()).isNull();
+        assertThat(set.getDraftQuestionIndex()).isNull();
+        assertThat(set.getDraftUpdatedAt()).isNull();
+
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.saveDraft(1L, 7L,
+                new ConceptExerciseDtos.SaveDraftRequest(List.of(), 0)))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("CONCEPT_EXERCISE_NOT_FOUND"));
+    }
+
+    @Test
     void submitScoresChoiceCompositeAndOpenItems() throws Exception {
         ConceptExerciseSet set = set(7L, 5);
+        set.setDraftAnswersJson("[{\"index\":0,\"answer\":\"option b\"}]");
+        set.setDraftQuestionIndex(1);
+        set.setDraftUpdatedAt(Instant.parse("2026-12-08T08:00:00Z"));
         when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
         when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
         List<Question> questions = List.of(
@@ -260,6 +326,9 @@ class ConceptExerciseServiceTest {
         assertThat(set.getAttemptCount()).isEqualTo(1);
         assertThat(set.getBestScore()).isEqualTo(3);
         assertThat(set.getLastAttemptAt()).isNotNull();
+        assertThat(set.getDraftAnswersJson()).isNull();
+        assertThat(set.getDraftQuestionIndex()).isNull();
+        assertThat(set.getDraftUpdatedAt()).isNull();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<QuestionAttempt>> ledger = ArgumentCaptor.forClass(List.class);
@@ -312,11 +381,17 @@ class ConceptExerciseServiceTest {
 
     @Test
     void setupExposesPerSubPointAccuracyAndWeakFlag() {
+        ConceptExerciseSet setWithDraft = set(7L, 5);
+        setWithDraft.setDraftAnswersJson("""
+                [{"index":0,"answer":"option a"},{"index":2,"answer":"If I were you, I would retry."}]
+                """);
+        setWithDraft.setDraftQuestionIndex(2);
+        setWithDraft.setDraftUpdatedAt(Instant.parse("2026-12-08T08:00:00Z"));
         when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
         when(aiGateway.status()).thenReturn(new AiDtos.AiStatusResponse("deepseek", true, "deepseek-flash"));
         when(profileRepository.findByUserId(1L)).thenReturn(Optional.of(profile("B1")));
         when(setRepository.findByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
-                .thenReturn(List.of(set(7L, 5)));
+                .thenReturn(List.of(setWithDraft));
         when(attemptRepository.conceptSubPointStats(eq(1L), eq(Question.DOMAIN_CONCEPT), any()))
                 .thenReturn(List.<Object[]>of(new Object[]{"虚拟语气", 4L, 3L}));
         when(attemptRecordRepository.countBySetIds(eq(1L), any()))
@@ -333,6 +408,9 @@ class ConceptExerciseServiceTest {
         assertThat(stat.weak()).isTrue();
         assertThat(setup.sets()).hasSize(1);
         assertThat(setup.sets().get(0).historyCount()).isEqualTo(3);
+        assertThat(setup.sets().get(0).draftAnsweredCount()).isEqualTo(2);
+        assertThat(setup.sets().get(0).draftUpdatedAt())
+                .isEqualTo(Instant.parse("2026-12-08T08:00:00Z"));
         assertThat(setup.memoryPractice().minQuestions()).isEqualTo(10);
         assertThat(setup.memoryPractice().maxQuestions()).isEqualTo(30);
         assertThat(setup.memoryPractice().defaultQuestions()).isEqualTo(10);
@@ -409,6 +487,29 @@ class ConceptExerciseServiceTest {
         assertThat(history.attempts()).extracting(ConceptExerciseDtos.AttemptSummary::id)
                 .containsExactly(12L, 11L);
         assertThat(history.attempts().get(0).percent()).isEqualTo(80);
+        assertThat(history.draft()).isNull();
+    }
+
+    @Test
+    void historyListsUnfinishedDraftWithoutTreatingItAsSubmittedAttempt() {
+        ConceptExerciseSet set = set(7L, 4);
+        set.setDraftAnswersJson("[{\"index\":0,\"answer\":\"option b\"}]");
+        set.setDraftQuestionIndex(1);
+        set.setDraftUpdatedAt(Instant.parse("2026-12-08T08:00:00Z"));
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(attemptRecordRepository.findByUserIdAndSetIdOrderBySubmittedAtDescIdDesc(1L, 7L))
+                .thenReturn(List.of());
+
+        ConceptExerciseDtos.AttemptHistory history = service.history(1L, 7L);
+
+        assertThat(history.attempts()).isEmpty();
+        assertThat(history.draft()).isNotNull();
+        assertThat(history.draft().answers()).containsExactly(
+                new ConceptExerciseDtos.AnswerItem(0, "option b"));
+        assertThat(history.draft().lastQuestionIndex()).isEqualTo(1);
+        assertThat(history.draft().updatedAt())
+                .isEqualTo(Instant.parse("2026-12-08T08:00:00Z"));
     }
 
     @Test

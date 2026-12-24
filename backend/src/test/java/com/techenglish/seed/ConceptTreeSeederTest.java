@@ -100,6 +100,22 @@ class ConceptTreeSeederTest {
         assertThat(nounModifiers.lecture()).isNotBlank();
         assertThat(ConceptTreeSeedData.readLecture(nounModifiers.lecture()))
                 .contains("## 1. 先看名词类型，再选修饰语", "many", "much", "a little");
+
+        ConceptTreeSeedData.NodeSeed modalVerbs =
+                child(wordFormation, "情态动词：can/may/must/should");
+        ConceptTreeSeedData.NodeSeed canCould = child(modalVerbs, "can 与 could");
+        assertThat(canCould.summary()).isNotBlank();
+        assertThat(canCould.lecture()).isNotBlank();
+        assertThat(ConceptTreeSeedData.readLecture(canCould.lecture()))
+                .contains("was/were able to", "理论上的可能", "答语用 **can**", "给予许可常用 **can**");
+
+        ConceptTreeSeedData.NodeSeed mayMight = child(modalVerbs, "may 与 might");
+        assertThat(mayMight.summary()).isNotBlank();
+        assertThat(mayMight.lecture()).isNotBlank();
+        assertThat(ConceptTreeSeedData.readLecture(mayMight.lecture()))
+                .contains("不表示过去时", "否定回答用 **mustn't**", "疑问句用 can / could",
+                        "may not（可能不）", "may/might have done", "may/might as well",
+                        "maybe（副词）", "may be（情态动词 + be）");
     }
 
     @Test

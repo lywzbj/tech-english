@@ -96,7 +96,11 @@ public final class ConceptExerciseDtos {
             int historyCount,
             Integer bestScore,
             Instant createdAt,
-            Instant lastAttemptAt
+            Instant lastAttemptAt,
+            /** 未交卷草稿中已作答的题数；没有草稿时为 0。 */
+            int draftAnsweredCount,
+            /** 未交卷草稿最近一次保存时间；没有草稿时为 null。 */
+            Instant draftUpdatedAt
     ) {
     }
 
@@ -112,7 +116,17 @@ public final class ConceptExerciseDtos {
             int totalQuestions,
             int maxScore,
             Instant createdAt,
-            List<QuestionView> questions
+            List<QuestionView> questions,
+            /** 未交卷作答草稿；没有草稿时为 null。 */
+            DraftSnapshot draft
+    ) {
+    }
+
+    /** Unsubmitted answers saved for later resume; cleared once the learner submits. */
+    public record DraftSnapshot(
+            List<AnswerItem> answers,
+            int lastQuestionIndex,
+            Instant updatedAt
     ) {
     }
 
@@ -210,6 +224,20 @@ public final class ConceptExerciseDtos {
     ) {
     }
 
+    /** Auto-saved draft body: answers so far plus the current question index. */
+    public record SaveDraftRequest(
+            @NotNull @Size(max = 60) List<@Valid AnswerItem> answers,
+            Integer lastQuestionIndex
+    ) {
+    }
+
+    public record SaveDraftResponse(
+            /** Null when the draft was cleared because no answer is non-blank. */
+            Instant savedAt,
+            int answeredCount
+    ) {
+    }
+
     public record SubmitResponse(
             int score,
             int maxScore,
@@ -263,7 +291,9 @@ public final class ConceptExerciseDtos {
             String difficultyLabel,
             int totalQuestions,
             int maxScore,
-            List<AttemptSummary> attempts
+            List<AttemptSummary> attempts,
+            /** 尚未交卷的作答草稿；没有草稿时为 null。 */
+            DraftSnapshot draft
     ) {
     }
 

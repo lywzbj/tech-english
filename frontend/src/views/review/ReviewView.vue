@@ -6,6 +6,7 @@ import { ArrowRight, Refresh, View } from '@element-plus/icons-vue'
 import { vocabularyApi } from '@/api'
 import DictionaryExtras from '@/components/dictionary/DictionaryExtras.vue'
 import DictionarySenses from '@/components/dictionary/DictionarySenses.vue'
+import WordPronunciation from '@/components/dictionary/WordPronunciation.vue'
 import { completeTaskByRef } from '@/composables/useTaskCompletion'
 import { errorMessage } from '@/utils/error'
 import type { VocabCard, VocabLookup } from '@/types/api'
@@ -18,7 +19,9 @@ const loading = ref(true)
 const reviewing = ref(false)
 const finished = ref(false)
 const completed = ref(0)
-const initialDue = ref(0)
+const queueTotal = ref(0)
+const dueNow = ref(0)
+const upcomingCount = ref(0)
 const error = ref('')
 /** 翻面后按词头补拉词典扩展字段，只请求当前卡片一次。 */
 const detail = ref<VocabLookup | null>(null)
@@ -53,9 +56,11 @@ async function load() {
   completed.value = 0
   revealed.value = false
   try {
-    const response = await vocabularyApi.due(20)
+    const response = await vocabularyApi.reviewQueue(20)
     cards.value = response.cards
-    initialDue.value = response.dueCount
+    dueNow.value = response.dueCount
+    upcomingCount.value = response.upcomingCount
+    queueTotal.value = response.dueCount + response.upcomingCount
     if (cards.value.length === 0) finished.value = true
   } catch (err) {
     error.value = errorMessage(err, '加载复习队列失败')
@@ -113,7 +118,7 @@ async function rate(rating: number) {
     revealed.value = false
     if (index.value >= cards.value.length) {
       finished.value = true
-      if (initialDue.value - completed.value <= 0) {
+      if (queueTotal.value - completed.value <= 0) {
         await completeTaskByRef('REVIEW')
       }
     }
@@ -157,9 +162,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         </p>
       </div>
       <div class="due-badge">
-        <span>今日到期</span>
-        <strong>{{ initialDue }}</strong>
-        <small>个词</small>
+        <div class="due-badge-main">
+          <span>今日待复习</span>
+          <strong>{{ queueTotal }}</strong>
+          <small>个词</small>
+        </div>
+        <span class="due-badge-split">
+          到期 {{ dueNow }} · 24h 内即将遗忘 {{ upcomingCount }}
+        </span>
       </div>
     </header>
 
@@ -185,12 +195,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       <div v-if="finished" class="finish card">
         <div class="finish-mark">✓</div>
         <p class="eyebrow">QUEUE CLEAR</p>
-        <h2>{{ cards.length ? '这一组复习完成了。' : '今天没有到期卡片。' }}</h2>
+        <h2>{{ cards.length ? '这一组复习完成了。' : '今天没有待复习卡片。' }}</h2>
         <p>
           {{
             cards.length
               ? `你完成了 ${completed} 张卡片。下一批到期时间已经按你的评分重新排好。`
-              : '可以去阅读实验室积累新词，或者继续语法闯关。'
+              : '可以去阅读实验室积累新词，或者去概念知识回顾讲义。'
           }}
         </p>
         <div class="btn-row finish-actions">
@@ -211,6 +221,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
           <div class="flash-word">
             <h2>{{ current.lemma }}</h2>
+            <WordPronunciation :word="current.lemma" class="flash-pronunciation" />
             <p v-if="current.phonetic" class="phonetic">{{ current.phonetic }}</p>
             <span class="pos">{{ current.pos }}</span>
           </div>
@@ -289,7 +300,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       </div>
 
       <div v-if="finished && cards.length" class="next-note">
-        <span>下一组还有 {{ Math.max(0, initialDue - completed) }} 个到期词。</span>
+        <span>下一组还有 {{ Math.max(0, queueTotal - completed) }} 个待复习词。</span>
         <button type="button" @click="load">
           继续 <el-icon><ArrowRight /></el-icon>
         </button>
@@ -300,16 +311,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
 <style scoped>
 .due-badge {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
+  display: grid;
+  gap: 3px;
   padding: 8px 14px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 16px;
   background: var(--surface);
   color: var(--muted);
   font-size: 10px;
   white-space: nowrap;
+}
+
+.due-badge-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 5px;
 }
 
 .due-badge strong {
@@ -317,6 +334,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   font-family: var(--font-reading);
   font-size: 22px;
   font-weight: 600;
+}
+
+.due-badge-split {
+  color: var(--faint);
+  font-size: 9px;
+  text-align: right;
 }
 
 .review-progress {
@@ -398,6 +421,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   font-weight: 500;
   letter-spacing: -0.05em;
   line-height: 1;
+}
+
+.flash-pronunciation {
+  align-self: center;
 }
 
 .phonetic {

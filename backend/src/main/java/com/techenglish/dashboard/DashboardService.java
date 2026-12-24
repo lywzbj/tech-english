@@ -12,6 +12,8 @@ import com.techenglish.plan.PlanService;
 import com.techenglish.reading.ReadingArticleRepository;
 import com.techenglish.reading.ReadingSession;
 import com.techenglish.reading.ReadingSessionRepository;
+import com.techenglish.review.DailyReviewService;
+import com.techenglish.review.ReviewDtos;
 import com.techenglish.vocabulary.UserVocabRepository;
 import com.techenglish.vocabulary.VocabStatus;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +42,7 @@ public class DashboardService {
     private final ReadingSessionRepository readingSessionRepository;
     private final LearningEventRepository learningEventRepository;
     private final PlanService planService;
+    private final DailyReviewService dailyReviewService;
 
     @Transactional
     public DashboardDtos.DashboardResponse dashboard(Long userId) {
@@ -47,8 +50,9 @@ public class DashboardService {
         LearnerProfile profile = profileRepository.findByUserId(userId).orElse(null);
         PlanDtos.TodayPlanResponse todayPlan = planService.today(userId);
         PlanDtos.WeekPlanResponse weekPlan = planService.week(userId);
+        ReviewDtos.DailyReviewResponse dailyReview = dailyReviewService.daily(userId);
 
-        long dueVocab = userVocabRepository.countByUserIdAndNextReviewAtLessThanEqual(userId, Instant.now());
+        long dueVocab = dailyReview.vocab().dueCount();
         long totalVocab = userVocabRepository.countByUserId(userId);
         long masteredVocab = userVocabRepository.countByUserIdAndStatus(userId, VocabStatus.MASTERED);
         List<ReadingSession> sessions = readingSessionRepository.findByUserIdOrderByStartedAtDesc(userId);
@@ -101,7 +105,8 @@ public class DashboardService {
                 ),
                 todayPlan.tasks(),
                 nextTask,
-                skills
+                skills,
+                dailyReview
         );
     }
 

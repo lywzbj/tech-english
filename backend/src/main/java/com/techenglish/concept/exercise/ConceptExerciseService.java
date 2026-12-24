@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -146,7 +147,7 @@ public class ConceptExerciseService {
         return new ConceptExerciseDtos.AttemptHistory(
                 set.getId(), set.getConceptNodeId(), conceptName(set.getConceptNodeId()),
                 set.getDifficulty().name(), set.getDifficulty().getLabel(),
-                set.getTotalQuestions(), set.getMaxScore(), attempts);
+                set.getTotalQuestions(), set.getMaxScore(), attempts, draftOf(set));
     }
 
     /** One stored sitting with the full per-question review snapshot. */
@@ -659,6 +660,56 @@ public class ConceptExerciseService {
                 results.size(), warningValue, submittedAt, results);
     }
 
+    /**
+     * Saves the unsubmitted answers as a draft snapshot so leaving the page or
+     * closing the app loses nothing; the next open restores answers and position.
+     * Sending no non-blank answer clears the draft. Submitting also clears it.
+     */
+    public ConceptExerciseDtos.SaveDraftResponse saveDraft(
+            Long userId, Long setId, ConceptExerciseDtos.SaveDraftRequest request) {
+        ConceptExerciseSet set = requireOwnedSet(userId, setId);
+        List<Question> questions =
+                questionRepository.findByConceptSetIdAndDeletedOrderBySortOrderAsc(setId, 0);
+        if (questions.isEmpty()) {
+            throw ApiException.notFound("CONCEPT_EXERCISE_EMPTY", "这套练习没有题目");
+        }
+        Set<Integer> validIndices = new HashSet<>();
+        for (Question question : questions) {
+            validIndices.add(indexOf(question));
+        }
+        Map<Integer, String> cleaned = new TreeMap<>();
+        if (request.answers() != null) {
+            for (ConceptExerciseDtos.AnswerItem item : request.answers()) {
+                if (item == null || item.index() == null || !validIndices.contains(item.index())) {
+                    continue;
+                }
+                String answer = item.answer() == null ? "" : item.answer().strip();
+                if (answer.isEmpty()) {
+                    cleaned.remove(item.index());
+                } else {
+                    cleaned.put(item.index(), answer);
+                }
+            }
+        }
+        if (cleaned.isEmpty()) {
+            clearDraft(set);
+            setRepository.save(set);
+            return new ConceptExerciseDtos.SaveDraftResponse(null, 0);
+        }
+        int maxIndex = Math.max(0, questions.size() - 1);
+        int lastIndex = request.lastQuestionIndex() == null ? 0
+                : Math.max(0, Math.min(request.lastQuestionIndex(), maxIndex));
+        List<ConceptExerciseDtos.AnswerItem> answers = cleaned.entrySet().stream()
+                .map(entry -> new ConceptExerciseDtos.AnswerItem(entry.getKey(), entry.getValue()))
+                .toList();
+        Instant savedAt = Instant.now();
+        set.setDraftAnswersJson(writeJson(answers));
+        set.setDraftQuestionIndex(lastIndex);
+        set.setDraftUpdatedAt(savedAt);
+        setRepository.save(set);
+        return new ConceptExerciseDtos.SaveDraftResponse(savedAt, answers.size());
+    }
+
     private ConceptExerciseDtos.ResultItem gradeChoice(Question question, int index, String answer) {
         boolean correct = !answer.isBlank()
                 && normalize(answer).equals(normalize(question.getAnswer()));
@@ -1104,6 +1155,8 @@ public class ConceptExerciseService {
             set.setBestScore(score);
         }
         set.setLastAttemptAt(submittedAt);
+        // 交卷成功后清空未交卷草稿，下次打开从空白开始。
+        clearDraft(set);
         setRepository.save(set);
 
         Map<Integer, Question> byIndex = new HashMap<>();
@@ -1155,6 +1208,7 @@ public class ConceptExerciseService {
     }
 
     private ConceptExerciseDtos.SetSummary toSummary(ConceptExerciseSet set, int historyCount) {
+        ConceptExerciseDtos.DraftSnapshot draft = draftOf(set);
         return new ConceptExerciseDtos.SetSummary(
                 set.getId(),
                 set.getMode().name(),
@@ -1166,7 +1220,9 @@ public class ConceptExerciseService {
                 historyCount,
                 set.getBestScore(),
                 set.getCreatedAt(),
-                set.getLastAttemptAt());
+                set.getLastAttemptAt(),
+                draft == null ? 0 : draft.answers().size(),
+                draft == null ? null : draft.updatedAt());
     }
 
     private String conceptName(Long nodeId) {
@@ -1217,6 +1273,35 @@ public class ConceptExerciseService {
         }
     }
 
+    private ConceptExerciseDtos.DraftSnapshot draftOf(ConceptExerciseSet set) {
+        if (set.getDraftAnswersJson() == null || set.getDraftAnswersJson().isBlank()) {
+            return null;
+        }
+        List<ConceptExerciseDtos.AnswerItem> answers;
+        try {
+            answers = objectMapper.readValue(set.getDraftAnswersJson(),
+                    new TypeReference<List<ConceptExerciseDtos.AnswerItem>>() {
+                    });
+        } catch (JsonProcessingException ex) {
+            // A corrupt draft should never break opening the practice page.
+            return null;
+        }
+        if (answers == null || answers.isEmpty()) {
+            return null;
+        }
+        int lastIndex = set.getDraftQuestionIndex() == null
+                ? 0 : Math.max(0, set.getDraftQuestionIndex());
+        Instant updatedAt = set.getDraftUpdatedAt() == null
+                ? set.getUpdatedAt() : set.getDraftUpdatedAt();
+        return new ConceptExerciseDtos.DraftSnapshot(answers, lastIndex, updatedAt);
+    }
+
+    private void clearDraft(ConceptExerciseSet set) {
+        set.setDraftAnswersJson(null);
+        set.setDraftQuestionIndex(null);
+        set.setDraftUpdatedAt(null);
+    }
+
     private ConceptExerciseDtos.SetDetail toDetail(ConceptExerciseSet set, List<Question> questions) {
         String conceptName = nodeRepository.findById(set.getConceptNodeId())
                 .map(ConceptNode::getName)
@@ -1231,7 +1316,8 @@ public class ConceptExerciseService {
                 set.getTotalQuestions(),
                 set.getMaxScore(),
                 set.getCreatedAt(),
-                questions.stream().map(this::toView).toList());
+                questions.stream().map(this::toView).toList(),
+                draftOf(set));
     }
 
     private ConceptExerciseDtos.QuestionView toView(Question question) {

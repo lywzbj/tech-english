@@ -60,6 +60,38 @@ public class VocabularyService {
         return new VocabularyDtos.DueResponse(dueCount, cards);
     }
 
+    /**
+     * PC 复习队列：把已到期（含从未复习）与 24 小时内即将遗忘的单词一起推给用户，
+     * 已到期的排在前面，提前复习也会正常按评分推进 SRS。
+     */
+    @Transactional(readOnly = true)
+    public VocabularyDtos.ReviewQueueResponse reviewQueue(Long userId, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        Instant now = Instant.now();
+        Instant soon = now.plus(24, ChronoUnit.HOURS);
+        long dueCount = userVocabRepository.countByUserIdAndNextReviewAtLessThanEqual(userId, now);
+        long upcomingCount = userVocabRepository
+                .countByUserIdAndNextReviewAtGreaterThanAndNextReviewAtLessThanEqual(userId, now, soon);
+        long neverReviewed = userVocabRepository.countByUserIdAndLastReviewedAtIsNull(userId);
+
+        List<UserVocab> items = new ArrayList<>(userVocabRepository
+                .findByUserIdAndNextReviewAtLessThanEqualOrderByNextReviewAtAsc(
+                        userId, now, PageRequest.of(0, safeLimit)));
+        if (items.size() < safeLimit) {
+            items.addAll(userVocabRepository
+                    .findByUserIdAndNextReviewAtGreaterThanAndNextReviewAtLessThanEqualOrderByNextReviewAtAsc(
+                            userId, now, soon, PageRequest.of(0, safeLimit - items.size())));
+        }
+        Map<Long, VocabEntry> entries = entryRepository.findAllById(
+                        items.stream().map(UserVocab::getVocabId).toList())
+                .stream().collect(Collectors.toMap(VocabEntry::getId, Function.identity()));
+        List<VocabularyDtos.VocabCard> cards = items.stream()
+                .filter(item -> entries.containsKey(item.getVocabId()))
+                .map(item -> toCard(item, entries.get(item.getVocabId())))
+                .toList();
+        return new VocabularyDtos.ReviewQueueResponse(dueCount, upcomingCount, neverReviewed, cards);
+    }
+
     @Transactional
     public VocabularyDtos.VocabularyListResponse list(Long userId) {
         List<UserVocab> items = userVocabRepository.findByUserIdOrderByNextReviewAtAsc(userId);

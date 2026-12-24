@@ -5,6 +5,7 @@ import { ArrowLeft, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { dictionaryApi } from '@/api'
 import DictionarySenses from '@/components/dictionary/DictionarySenses.vue'
+import WordPronunciation from '@/components/dictionary/WordPronunciation.vue'
 import { errorMessage } from '@/utils/error'
 import type { DictionaryEntry, DictionaryTag } from '@/types/api'
 
@@ -228,6 +229,11 @@ watch(() => route.params.word, load, { immediate: true })
           {{ isChineseHeadword ? '该词条没有收录拼音' : '该词条没有收录音标' }}
         </p>
 
+        <div v-if="!isChineseHeadword" class="pronounce-row">
+          <span class="pronounce-label">发音</span>
+          <WordPronunciation :word="entry.word" />
+        </div>
+
         <div v-if="examTypes.length" class="exam-row">
           <span class="exam-label">考试范围</span>
           <span v-for="exam in examTypes" :key="exam" class="pill">
@@ -384,7 +390,7 @@ watch(() => route.params.word, load, { immediate: true })
               {{
                 isChineseHeadword
                   ? `拼音来自${providerLabel}，不含真人发音音频。`
-                  : `音标来自${providerLabel}，不含真人发音音频。英音 / 美音按词条原始顺序展示。`
+                  : `音标来自${providerLabel}；英音 / 美音音频由有道在线词典提供，点击发音按钮播放。`
               }}
             </p>
           </section>
@@ -502,6 +508,22 @@ watch(() => route.params.word, load, { immediate: true })
   margin-top: 22px;
   color: var(--faint);
   font-size: 12px;
+}
+
+.pronounce-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.pronounce-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
 }
 
 .exam-row {
