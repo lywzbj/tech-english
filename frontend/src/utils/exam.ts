@@ -7,6 +7,8 @@ const EXAM_TYPE_LABELS: Record<string, string> = {
   WRITING: '写作题',
   CLOZE: '完形填空',
   READING: '阅读理解',
+  DIALOGUE: '补全对话',
+  WORD_FORM: '方框选词填空',
   TRANSFORM: '改写题',
   TRANSLATE: '翻译题',
   PRODUCE: '造句题',
@@ -59,7 +61,39 @@ export function isChoiceType(type: string): boolean {
 
 /** 复合题(一篇材料 + 多个小题)走 QuestionComposite 渲染与回顾。 */
 export function isCompositeType(type: string): boolean {
-  return type === 'CLOZE' || type === 'READING'
+  return type === 'CLOZE' || type === 'READING' || type === 'DIALOGUE' || type === 'WORD_FORM'
+}
+
+export type ExamAnswerMode = 'CHOICE' | 'BANK_CHOICE' | 'FILL' | 'OPEN'
+
+const ANSWER_MODES: ExamAnswerMode[] = ['CHOICE', 'BANK_CHOICE', 'FILL', 'OPEN']
+
+/** 旧数据没有 answerMode 时按题型和结构推断，与后端规则一致。 */
+export function resolveAnswerMode(
+  type: string,
+  raw: string | null | undefined,
+  options: string[] = [],
+  wordBank: string[] = [],
+): ExamAnswerMode {
+  const explicit = raw?.trim().toUpperCase()
+  if (explicit && ANSWER_MODES.includes(explicit as ExamAnswerMode)) {
+    return explicit as ExamAnswerMode
+  }
+  const hasOptions = options.some((option) => option.trim())
+  const hasBank = wordBank.some((item) => item.trim())
+  if (type === 'DIALOGUE') return hasBank && !hasOptions ? 'BANK_CHOICE' : 'FILL'
+  if (type === 'WORD_FORM') return 'FILL'
+  return hasOptions ? 'CHOICE' : 'FILL'
+}
+
+export function answerModeLabel(mode: string | null | undefined): string {
+  switch (mode) {
+    case 'CHOICE': return '选择'
+    case 'BANK_CHOICE': return '句框选择'
+    case 'FILL': return '填空'
+    case 'OPEN': return '开放回答'
+    default: return ''
+  }
 }
 
 /** 复合题答案以小题文本数组的 JSON 串提交/存储；全部未答时存空串(与单题一致)。 */

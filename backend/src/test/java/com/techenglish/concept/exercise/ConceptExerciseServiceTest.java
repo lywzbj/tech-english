@@ -3,8 +3,10 @@ package com.techenglish.concept.exercise;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.techenglish.ai.AiDtos;
 import com.techenglish.ai.AiGateway;
+import com.techenglish.ai.AiProperties;
 import com.techenglish.ai.ConceptGenDtos;
 import com.techenglish.ai.GrammarGenDtos;
+import com.techenglish.ai.PromptRegistry;
 import com.techenglish.common.ApiException;
 import com.techenglish.concept.ConceptNode;
 import com.techenglish.concept.ConceptNodeRepository;
@@ -48,6 +50,8 @@ class ConceptExerciseServiceTest {
     private final QuestionAttemptRepository attemptRepository = mock(QuestionAttemptRepository.class);
     private final LearnerProfileRepository profileRepository = mock(LearnerProfileRepository.class);
     private final AiGateway aiGateway = mock(AiGateway.class);
+    private final AiProperties aiProperties = new AiProperties();
+    private final PromptRegistry promptRegistry = mock(PromptRegistry.class);
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final AtomicReference<ConceptExerciseSet> savedSet = new AtomicReference<>();
@@ -56,7 +60,8 @@ class ConceptExerciseServiceTest {
     private final TransactionTemplate transactionTemplate = passThroughTransactions();
     private final ConceptExerciseService service = new ConceptExerciseService(
             nodeRepository, setRepository, attemptRecordRepository, questionRepository,
-            attemptRepository, profileRepository, aiGateway, objectMapper, transactionTemplate);
+            attemptRepository, profileRepository, aiGateway, aiProperties, promptRegistry,
+            objectMapper, transactionTemplate);
 
     @BeforeEach
     void setUp() {
@@ -134,11 +139,13 @@ class ConceptExerciseServiceTest {
 
         ConceptExerciseDtos.SetDetail detail = service.generate(1L, 12L, "BEGINNER");
 
+        assertThat(detail.mode()).isEqualTo("FULL");
         assertThat(detail.totalQuestions()).isEqualTo(10);
         assertThat(detail.maxScore()).isEqualTo(19);
         assertThat(detail.questions()).allSatisfy(q -> assertThat(q.options()).isNotNull());
 
         ConceptExerciseSet set = savedSet.get();
+        assertThat(set.getMode()).isEqualTo(ConceptExerciseMode.FULL);
         assertThat(set.getTotalQuestions()).isEqualTo(10);
         assertThat(set.getMaxScore()).isEqualTo(19);
         assertThat(set.getLearnerLevel()).isEqualTo("B1");
@@ -207,8 +214,74 @@ class ConceptExerciseServiceTest {
     }
 
     @Test
+    void saveDraftStoresCleanedAnswersAndRestoresThemOnDetail() throws Exception {
+        ConceptExerciseSet set = set(7L, 4);
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(questionRepository.findByConceptSetIdAndDeletedOrderBySortOrderAsc(7L, 0))
+                .thenReturn(List.of(mcqQuestion(1, "option b"), fillBlankQuestion(2, "was~were"),
+                        openQuestion(3), trueFalseQuestion(4, "TRUE")));
+
+        ConceptExerciseDtos.SaveDraftResponse saved = service.saveDraft(1L, 7L,
+                new ConceptExerciseDtos.SaveDraftRequest(List.of(
+                        new ConceptExerciseDtos.AnswerItem(0, "  option b  "),
+                        new ConceptExerciseDtos.AnswerItem(1, "   "),
+                        new ConceptExerciseDtos.AnswerItem(2, "first"),
+                        new ConceptExerciseDtos.AnswerItem(2, "If I were you, I would retry."),
+                        new ConceptExerciseDtos.AnswerItem(99, "ignored")), 99));
+
+        assertThat(saved.answeredCount()).isEqualTo(2);
+        assertThat(saved.savedAt()).isNotNull();
+        assertThat(set.getDraftQuestionIndex()).isEqualTo(3);
+        assertThat(set.getDraftUpdatedAt()).isEqualTo(saved.savedAt());
+        assertThat(set.getDraftAnswersJson())
+                .contains("\"index\":0,\"answer\":\"option b\"")
+                .contains("\"index\":2,\"answer\":\"If I were you, I would retry.\"")
+                .doesNotContain("first", "ignored");
+
+        ConceptExerciseDtos.SetDetail detail = service.detail(1L, 7L);
+
+        assertThat(detail.draft()).isNotNull();
+        assertThat(detail.draft().lastQuestionIndex()).isEqualTo(3);
+        assertThat(detail.draft().updatedAt()).isEqualTo(saved.savedAt());
+        assertThat(detail.draft().answers()).containsExactly(
+                new ConceptExerciseDtos.AnswerItem(0, "option b"),
+                new ConceptExerciseDtos.AnswerItem(2, "If I were you, I would retry."));
+    }
+
+    @Test
+    void saveDraftClearsSnapshotWhenEveryAnswerIsBlankAndChecksOwnership() {
+        ConceptExerciseSet set = set(7L, 4);
+        set.setDraftAnswersJson("[{\"index\":0,\"answer\":\"option b\"}]");
+        set.setDraftQuestionIndex(2);
+        set.setDraftUpdatedAt(Instant.parse("2026-12-08T08:00:00Z"));
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
+        when(questionRepository.findByConceptSetIdAndDeletedOrderBySortOrderAsc(7L, 0))
+                .thenReturn(List.of(mcqQuestion(1, "option b")));
+
+        ConceptExerciseDtos.SaveDraftResponse cleared = service.saveDraft(1L, 7L,
+                new ConceptExerciseDtos.SaveDraftRequest(List.of(
+                        new ConceptExerciseDtos.AnswerItem(0, "   ")), 0));
+
+        assertThat(cleared.answeredCount()).isZero();
+        assertThat(cleared.savedAt()).isNull();
+        assertThat(set.getDraftAnswersJson()).isNull();
+        assertThat(set.getDraftQuestionIndex()).isNull();
+        assertThat(set.getDraftUpdatedAt()).isNull();
+
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.saveDraft(1L, 7L,
+                new ConceptExerciseDtos.SaveDraftRequest(List.of(), 0)))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("CONCEPT_EXERCISE_NOT_FOUND"));
+    }
+
+    @Test
     void submitScoresChoiceCompositeAndOpenItems() throws Exception {
         ConceptExerciseSet set = set(7L, 5);
+        set.setDraftAnswersJson("[{\"index\":0,\"answer\":\"option b\"}]");
+        set.setDraftQuestionIndex(1);
+        set.setDraftUpdatedAt(Instant.parse("2026-12-08T08:00:00Z"));
         when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
         when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
         List<Question> questions = List.of(
@@ -253,6 +326,9 @@ class ConceptExerciseServiceTest {
         assertThat(set.getAttemptCount()).isEqualTo(1);
         assertThat(set.getBestScore()).isEqualTo(3);
         assertThat(set.getLastAttemptAt()).isNotNull();
+        assertThat(set.getDraftAnswersJson()).isNull();
+        assertThat(set.getDraftQuestionIndex()).isNull();
+        assertThat(set.getDraftUpdatedAt()).isNull();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<QuestionAttempt>> ledger = ArgumentCaptor.forClass(List.class);
@@ -305,11 +381,17 @@ class ConceptExerciseServiceTest {
 
     @Test
     void setupExposesPerSubPointAccuracyAndWeakFlag() {
+        ConceptExerciseSet setWithDraft = set(7L, 5);
+        setWithDraft.setDraftAnswersJson("""
+                [{"index":0,"answer":"option a"},{"index":2,"answer":"If I were you, I would retry."}]
+                """);
+        setWithDraft.setDraftQuestionIndex(2);
+        setWithDraft.setDraftUpdatedAt(Instant.parse("2026-12-08T08:00:00Z"));
         when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
         when(aiGateway.status()).thenReturn(new AiDtos.AiStatusResponse("deepseek", true, "deepseek-flash"));
         when(profileRepository.findByUserId(1L)).thenReturn(Optional.of(profile("B1")));
         when(setRepository.findByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
-                .thenReturn(List.of(set(7L, 5)));
+                .thenReturn(List.of(setWithDraft));
         when(attemptRepository.conceptSubPointStats(eq(1L), eq(Question.DOMAIN_CONCEPT), any()))
                 .thenReturn(List.<Object[]>of(new Object[]{"虚拟语气", 4L, 3L}));
         when(attemptRecordRepository.countBySetIds(eq(1L), any()))
@@ -326,6 +408,17 @@ class ConceptExerciseServiceTest {
         assertThat(stat.weak()).isTrue();
         assertThat(setup.sets()).hasSize(1);
         assertThat(setup.sets().get(0).historyCount()).isEqualTo(3);
+        assertThat(setup.sets().get(0).draftAnsweredCount()).isEqualTo(2);
+        assertThat(setup.sets().get(0).draftUpdatedAt())
+                .isEqualTo(Instant.parse("2026-12-08T08:00:00Z"));
+        assertThat(setup.memoryPractice().minQuestions()).isEqualTo(10);
+        assertThat(setup.memoryPractice().maxQuestions()).isEqualTo(30);
+        assertThat(setup.memoryPractice().defaultQuestions()).isEqualTo(10);
+        assertThat(setup.memoryPractice().mixes()).hasSize(21);
+        assertThat(setup.memoryPractice().mixes().get(0))
+                .isEqualTo(new ConceptExerciseDtos.MemoryMixDto(10, 5, 3, 2));
+        assertThat(setup.memoryPractice().mixes().get(20))
+                .isEqualTo(new ConceptExerciseDtos.MemoryMixDto(30, 15, 9, 6));
     }
 
     @Test
@@ -394,6 +487,29 @@ class ConceptExerciseServiceTest {
         assertThat(history.attempts()).extracting(ConceptExerciseDtos.AttemptSummary::id)
                 .containsExactly(12L, 11L);
         assertThat(history.attempts().get(0).percent()).isEqualTo(80);
+        assertThat(history.draft()).isNull();
+    }
+
+    @Test
+    void historyListsUnfinishedDraftWithoutTreatingItAsSubmittedAttempt() {
+        ConceptExerciseSet set = set(7L, 4);
+        set.setDraftAnswersJson("[{\"index\":0,\"answer\":\"option b\"}]");
+        set.setDraftQuestionIndex(1);
+        set.setDraftUpdatedAt(Instant.parse("2026-12-08T08:00:00Z"));
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(attemptRecordRepository.findByUserIdAndSetIdOrderBySubmittedAtDescIdDesc(1L, 7L))
+                .thenReturn(List.of());
+
+        ConceptExerciseDtos.AttemptHistory history = service.history(1L, 7L);
+
+        assertThat(history.attempts()).isEmpty();
+        assertThat(history.draft()).isNotNull();
+        assertThat(history.draft().answers()).containsExactly(
+                new ConceptExerciseDtos.AnswerItem(0, "option b"));
+        assertThat(history.draft().lastQuestionIndex()).isEqualTo(1);
+        assertThat(history.draft().updatedAt())
+                .isEqualTo(Instant.parse("2026-12-08T08:00:00Z"));
     }
 
     @Test
@@ -430,7 +546,280 @@ class ConceptExerciseServiceTest {
                         ex -> assertThat(ex.getCode()).isEqualTo("CONCEPT_ATTEMPT_NOT_FOUND"));
     }
 
+    @Test
+    void quickPrepareBuildsPromptWithoutReturningServerConnectionConfig() {
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(profileRepository.findByUserId(1L)).thenReturn(Optional.of(profile("B1")));
+        when(setRepository.findByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
+                .thenReturn(List.of());
+        when(setRepository.findTop2ByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
+                .thenReturn(List.of());
+        // 服务端保持默认 mock 且没有 AI_API_KEY，也不影响 App 使用内置密钥准备题目。
+        aiProperties.setProvider("mock");
+        aiProperties.setApiKey("");
+        aiProperties.setMaxOutputTokens(3000);
+        when(promptRegistry.systemPrompt("concept-quick-practice-gen")).thenReturn("system prompt");
+        when(promptRegistry.render(eq("concept-quick-practice-gen"), any())).thenReturn("user prompt");
+        when(promptRegistry.versionLabel("concept-quick-practice-gen"))
+                .thenReturn("concept-quick-practice-gen-v1");
+
+        ConceptExerciseDtos.QuickPrepareResponse prepared =
+                service.prepareQuickPractice(1L, 12L, 10);
+
+        assertThat(prepared.questionCount()).isEqualTo(10);
+        assertThat(prepared.mcqCount()).isEqualTo(6);
+        assertThat(prepared.trueFalseCount()).isEqualTo(4);
+        assertThat(prepared.systemPrompt()).isEqualTo("system prompt");
+        assertThat(prepared.userPrompt()).isEqualTo("user prompt");
+        assertThat(prepared.promptVersion()).isEqualTo("concept-quick-practice-gen-v1");
+        assertThat(prepared.maxOutputTokens()).isGreaterThanOrEqualTo(3100);
+        verify(aiGateway, never()).status();
+        verify(aiGateway, never()).generateConceptExercises(anyLong(), any());
+    }
+
+    @Test
+    void quickSaveValidatesAndStoresOnlyObjectiveQuestions() {
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(profileRepository.findByUserId(1L)).thenReturn(Optional.of(profile("B1")));
+
+        ConceptExerciseDtos.SetDetail detail =
+                service.saveQuickPractice(1L, 12L, quickRequest(10, 6));
+
+        assertThat(detail.mode()).isEqualTo("QUICK");
+        assertThat(detail.totalQuestions()).isEqualTo(10);
+        assertThat(detail.maxScore()).isEqualTo(10);
+        assertThat(detail.questions()).hasSize(10)
+                .allSatisfy(question -> assertThat(question.type()).isIn("MCQ", "TRUE_FALSE"));
+        assertThat(savedSet.get().getMode()).isEqualTo(ConceptExerciseMode.QUICK);
+        assertThat(savedQuestions.get()).hasSize(10)
+                .allSatisfy(question -> assertThat(question.getMaterial()).isNull());
+    }
+
+    @Test
+    void quickSaveRejectsWrongTypeMixAndUnknownTypes() {
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+
+        assertThatThrownBy(() -> service.saveQuickPractice(1L, 12L, quickRequest(10, 5)))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("CONCEPT_QUICK_PRACTICE_INVALID"));
+
+        ConceptExerciseDtos.QuickSaveRequest wrongType = quickRequest(10, 6);
+        wrongType.questions().set(0, new ConceptExerciseDtos.QuickQuestion(
+                "CLOZE", "Passage", List.of(), "answer", "解析", "虚拟语气"));
+        assertThatThrownBy(() -> service.saveQuickPractice(1L, 12L, wrongType))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("CONCEPT_QUICK_PRACTICE_INVALID"));
+    }
+
+    @Test
+    void quickSaveRejectsAnswerOutsideOptions() {
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        ConceptExerciseDtos.QuickSaveRequest request = quickRequest(10, 6);
+        request.questions().set(0, new ConceptExerciseDtos.QuickQuestion(
+                "MCQ", "Quick question 0",
+                List.of("option a", "option b", "option c", "option d"),
+                "not an option", "解析", "虚拟语气"));
+
+        assertThatThrownBy(() -> service.saveQuickPractice(1L, 12L, request))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("CONCEPT_QUICK_PRACTICE_INVALID"));
+    }
+
+    @Test
+    void generateMemorySavesExactMixWithMemoryModeAndCanonicalFillAnswers() {
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(profileRepository.findByUserId(1L)).thenReturn(Optional.of(profile("B1")));
+        when(setRepository.findByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
+                .thenReturn(List.of());
+        when(setRepository.findTop2ByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
+                .thenReturn(List.of());
+        when(aiGateway.status()).thenReturn(new AiDtos.AiStatusResponse("deepseek", true, "deepseek-flash"));
+        when(aiGateway.generateConceptMemoryExercises(eq(1L), any()))
+                .thenReturn(memoryResponse(memoryItems(5, 3, 2)));
+
+        ConceptExerciseDtos.SetDetail detail = service.generateMemory(1L, 12L, 10);
+
+        assertThat(detail.mode()).isEqualTo("MEMORY");
+        assertThat(detail.totalQuestions()).isEqualTo(10);
+        assertThat(detail.maxScore()).isEqualTo(10);
+        assertThat(detail.questions()).extracting(ConceptExerciseDtos.QuestionView::type)
+                .containsExactly("MCQ", "MCQ", "MCQ", "MCQ", "MCQ",
+                        "FILL_BLANK", "FILL_BLANK", "FILL_BLANK", "PRODUCE", "PRODUCE");
+        assertThat(detail.questions()).allSatisfy(question -> assertThat(question.options()).isNotNull());
+
+        ConceptExerciseSet set = savedSet.get();
+        assertThat(set.getMode()).isEqualTo(ConceptExerciseMode.MEMORY);
+        assertThat(set.getTotalQuestions()).isEqualTo(10);
+        assertThat(set.getMaxScore()).isEqualTo(10);
+        assertThat(set.getLearnerLevel()).isEqualTo("B1");
+        assertThat(set.getDifficulty()).isEqualTo(ConceptExerciseDifficulty.INTERMEDIATE);
+        assertThat(set.getProvider()).isEqualTo("deepseek");
+        assertThat(set.getModel()).isEqualTo("deepseek-flash");
+        assertThat(set.getPromptVersion()).isEqualTo("concept-memory-gen-v1");
+
+        List<Question> rows = savedQuestions.get();
+        assertThat(rows).hasSize(10);
+        assertThat(rows.get(5).getType()).isEqualTo("FILL_BLANK");
+        assertThat(rows.get(5).getOptionsJson()).isEqualTo("[]");
+        assertThat(rows.get(5).getAnswer()).isEqualTo("was~were");
+        assertThat(rows.get(5).getMaterial()).isNull();
+        assertThat(rows.get(5).getSubQuestionsJson()).isNull();
+        assertThat(rows.get(8).getType()).isEqualTo("PRODUCE");
+        assertThat(rows.get(8).getPrompt()).isEqualTo("Memory PRODUCE 1");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> vars = ArgumentCaptor.forClass(Map.class);
+        verify(aiGateway).generateConceptMemoryExercises(eq(1L), vars.capture());
+        assertThat(vars.getValue())
+                .containsEntry("questionCount", "10")
+                .containsEntry("requirements", "MCQ: 5; FILL_BLANK: 3; PRODUCE: 2");
+        assertThat(vars.getValue().get("subPoints")).contains("虚拟语气");
+        verify(aiGateway, never()).generateConceptExercises(anyLong(), any());
+    }
+
+    @Test
+    void generateMemoryRejectsCountOutsideRangeAndMockMode() {
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+
+        assertThatThrownBy(() -> service.generateMemory(1L, 12L, 9))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("CONCEPT_MEMORY_COUNT_INVALID"));
+        assertThatThrownBy(() -> service.generateMemory(1L, 12L, 31))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("CONCEPT_MEMORY_COUNT_INVALID"));
+        verify(aiGateway, never()).generateConceptMemoryExercises(anyLong(), any());
+
+        when(aiGateway.status()).thenReturn(new AiDtos.AiStatusResponse("mock", true, "deepseek-flash"));
+        assertThatThrownBy(() -> service.generateMemory(1L, 12L, 10))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("AI_NOT_CONFIGURED"));
+        verify(setRepository, never()).save(any());
+    }
+
+    @Test
+    void generateMemoryDropsInvalidFillBlanksAndRetriesUntilMixIsComplete() {
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(profileRepository.findByUserId(1L)).thenReturn(Optional.of(profile("B1")));
+        when(setRepository.findByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
+                .thenReturn(List.of());
+        when(setRepository.findTop2ByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
+                .thenReturn(List.of());
+        when(aiGateway.status()).thenReturn(new AiDtos.AiStatusResponse("deepseek", true, "deepseek-flash"));
+
+        List<ConceptGenDtos.GenItem> firstAttempt = new ArrayList<>(memoryItems(5, 3, 2));
+        firstAttempt.add(new ConceptGenDtos.GenItem("TRUE_FALSE", "Not allowed here",
+                List.of("TRUE", "FALSE"), "TRUE", "解析", "", List.of(), "虚拟语气"));
+        firstAttempt.add(fillBlank("Missing blank marker", "answer"));
+        firstAttempt.add(fillBlank("Two ___ blanks ___", "answer"));
+        firstAttempt.add(new ConceptGenDtos.GenItem("FILL_BLANK", "Options not allowed ___",
+                List.of("a", "b"), "answer", "解析", "", List.of(), "虚拟语气"));
+        firstAttempt.add(new ConceptGenDtos.GenItem("FILL_BLANK", "Too many variants ___",
+                List.of(), "a~b~c~d~e~f~g", "解析", "", List.of(), "虚拟语气"));
+        firstAttempt.add(mcq("Memory MCQ 0", "option a"));
+        // Drop one valid fill-in so the first attempt is complete except that type.
+        firstAttempt.remove(7);
+        when(aiGateway.generateConceptMemoryExercises(eq(1L), any()))
+                .thenReturn(memoryResponse(firstAttempt))
+                .thenReturn(memoryResponse(List.of(fillBlank("Memory FILL_BLANK extra ___", "is~are"))));
+
+        ConceptExerciseDtos.SetDetail detail = service.generateMemory(1L, 12L, 10);
+
+        assertThat(detail.mode()).isEqualTo("MEMORY");
+        assertThat(detail.totalQuestions()).isEqualTo(10);
+        assertThat(detail.questions()).extracting(ConceptExerciseDtos.QuestionView::type)
+                .containsExactly("MCQ", "MCQ", "MCQ", "MCQ", "MCQ",
+                        "FILL_BLANK", "FILL_BLANK", "FILL_BLANK", "PRODUCE", "PRODUCE");
+        assertThat(savedQuestions.get()).extracting(Question::getPrompt)
+                .doesNotContain("Missing blank marker", "Two ___ blanks ___",
+                        "Options not allowed ___", "Too many variants ___", "Not allowed here");
+        verify(aiGateway, org.mockito.Mockito.times(2))
+                .generateConceptMemoryExercises(eq(1L), any());
+    }
+
+    @Test
+    void generateMemoryFailsWithoutSavingWhenAiReturnsTooFewItems() {
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        when(profileRepository.findByUserId(1L)).thenReturn(Optional.of(profile("B1")));
+        when(setRepository.findByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
+                .thenReturn(List.of());
+        when(setRepository.findTop2ByUserIdAndConceptNodeIdOrderByCreatedAtDesc(1L, 12L))
+                .thenReturn(List.of());
+        when(aiGateway.status()).thenReturn(new AiDtos.AiStatusResponse("deepseek", true, "deepseek-flash"));
+        when(aiGateway.generateConceptMemoryExercises(eq(1L), any()))
+                .thenReturn(memoryResponse(List.of(mcq("Only one", "option a"))));
+
+        assertThatThrownBy(() -> service.generateMemory(1L, 12L, 10))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getMessage()).contains("不达标"));
+        verify(setRepository, never()).save(any());
+        verify(questionRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void submitGradesFillBlankAgainstAllVariantsAndKeepsProduceOnAiJudge() {
+        ConceptExerciseSet set = set(7L, 4);
+        when(setRepository.findByIdAndUserId(7L, 1L)).thenReturn(Optional.of(set));
+        when(nodeRepository.findById(12L)).thenReturn(Optional.of(node(12L, ConceptNodeType.KNOWLEDGE)));
+        List<Question> questions = List.of(
+                mcqQuestion(1, "option b"),
+                fillBlankQuestion(2, "was~were"),
+                fillBlankQuestion(3, "has~have"),
+                openQuestion(4));
+        questions.get(1).setPrompt("She ___ tired yesterday.");
+        questions.get(2).setPrompt("They ___ finished the task.");
+        when(questionRepository.findByConceptSetIdAndDeletedOrderBySortOrderAsc(7L, 0))
+                .thenReturn(questions);
+        when(aiGateway.judgeGrammarAnswers(eq(1L), any()))
+                .thenReturn(new GrammarGenDtos.JudgePayload(List.of(
+                        new GrammarGenDtos.JudgeVerdict(3, true, "句子正确。"))));
+        when(attemptRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(attemptRecordRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ConceptExerciseDtos.SubmitResponse response = service.submit(1L, 7L,
+                new ConceptExerciseDtos.SubmitRequest(List.of(
+                        new ConceptExerciseDtos.AnswerItem(0, "option b"),
+                        new ConceptExerciseDtos.AnswerItem(1, "  WERE "),
+                        new ConceptExerciseDtos.AnswerItem(2, "is"),
+                        new ConceptExerciseDtos.AnswerItem(3, "If I were you, I would retry."))));
+
+        assertThat(response.score()).isEqualTo(3);
+        assertThat(response.maxScore()).isEqualTo(4);
+        assertThat(response.correctQuestions()).isEqualTo(3);
+        ConceptExerciseDtos.ResultItem correctFill = response.results().get(1);
+        assertThat(correctFill.type()).isEqualTo("FILL_BLANK");
+        assertThat(correctFill.correct()).isTrue();
+        assertThat(correctFill.judgedBy()).isEqualTo("RULE");
+        assertThat(correctFill.correctAnswer()).isEqualTo("was~were");
+        assertThat(correctFill.options()).isEmpty();
+        ConceptExerciseDtos.ResultItem wrongFill = response.results().get(2);
+        assertThat(wrongFill.correct()).isFalse();
+        assertThat(wrongFill.judgedBy()).isEqualTo("RULE");
+        ConceptExerciseDtos.ResultItem produce = response.results().get(3);
+        assertThat(produce.judgedBy()).isEqualTo("AI");
+        assertThat(produce.correct()).isTrue();
+        verify(aiGateway, org.mockito.Mockito.times(1)).judgeGrammarAnswers(eq(1L), any());
+    }
+
     // ---- Fixtures ---------------------------------------------------------
+
+    private ConceptExerciseDtos.QuickSaveRequest quickRequest(int total, int mcqCount) {
+        List<ConceptExerciseDtos.QuickQuestion> questions = new ArrayList<>();
+        for (int i = 0; i < total; i++) {
+            if (i < mcqCount) {
+                questions.add(new ConceptExerciseDtos.QuickQuestion(
+                        "MCQ", "Quick question " + i,
+                        List.of("option a", "option b", "option c", "option d"),
+                        "option a", "解析", "虚拟语气"));
+            } else {
+                questions.add(new ConceptExerciseDtos.QuickQuestion(
+                        "TRUE_FALSE", "Quick statement " + i,
+                        List.of("TRUE", "FALSE"), i % 2 == 0 ? "TRUE" : "FALSE",
+                        "解析", "虚拟语气"));
+            }
+        }
+        return new ConceptExerciseDtos.QuickSaveRequest(
+                total, "concept-quick-practice-gen-v1", questions);
+    }
 
     private ConceptGenDtos.Response response(List<ConceptGenDtos.GenItem> items) {
         return new ConceptGenDtos.Response("deepseek", "deepseek-flash",
@@ -455,6 +844,31 @@ class ConceptExerciseServiceTest {
         return new ConceptGenDtos.GenItem("MCQ", prompt,
                 List.of("option a", "option b", "option c", "option d"),
                 answer, "解析", "", List.of(), "虚拟语气");
+    }
+
+    private ConceptGenDtos.GenItem fillBlank(String prompt, String answer) {
+        return new ConceptGenDtos.GenItem("FILL_BLANK", prompt, List.of(), answer, "解析",
+                "", List.of(), "虚拟语气");
+    }
+
+    private List<ConceptGenDtos.GenItem> memoryItems(int mcqCount, int fillCount, int produceCount) {
+        List<ConceptGenDtos.GenItem> items = new ArrayList<>();
+        for (int i = 0; i < mcqCount; i++) {
+            items.add(mcq("Memory MCQ " + i, i % 2 == 0 ? "option a" : "option c"));
+        }
+        for (int i = 0; i < fillCount; i++) {
+            items.add(fillBlank("Memory FILL_BLANK " + (i + 1) + " ___", i == 0 ? "was~ were ~WAS" : "answer" + i));
+        }
+        for (int i = 0; i < produceCount; i++) {
+            items.add(new ConceptGenDtos.GenItem("PRODUCE", "Memory PRODUCE " + (i + 1), List.of(),
+                    "If I were you, I would retry.", "解析", "", List.of(), "虚拟语气"));
+        }
+        return items;
+    }
+
+    private ConceptGenDtos.Response memoryResponse(List<ConceptGenDtos.GenItem> items) {
+        return new ConceptGenDtos.Response("deepseek", "deepseek-flash",
+                "concept-memory-gen-v1", items);
     }
 
     private ConceptGenDtos.GenItem clozeItem(String type, int subCount) {
@@ -559,6 +973,15 @@ class ConceptExerciseServiceTest {
         question.setOptionsJson("[]");
         question.setAnswer("If I were you, I would retry.");
         question.setExplanation("虚拟语气解析");
+        return question;
+    }
+
+    private Question fillBlankQuestion(int sort, String answer) {
+        Question question = baseQuestion(sort, "FILL_BLANK");
+        question.setPrompt("Fill in the blank ___.");
+        question.setOptionsJson("[]");
+        question.setAnswer(answer);
+        question.setExplanation("填空解析");
         return question;
     }
 

@@ -49,6 +49,7 @@ class PromptRegistryTest {
                 Map.entry("difficultyCefr", "B1"),
                 Map.entry("learnerLevel", "B1"),
                 Map.entry("section", "OBJECTIVE"),
+                Map.entry("questionCount", "10"),
                 Map.entry("requirements", "MCQ: 7; TRUE_FALSE: 3"),
                 Map.entry("subPoints", "- 虚拟语气 | 尚无练习记录 | 权重 1.50 | 本节目标 2 题"),
                 Map.entry("lecture", "If I were you, I would ..."));
@@ -57,7 +58,8 @@ class PromptRegistryTest {
                 .containsExactlyInAnyOrder("explain", "grammar-explain", "writing-review",
                         "question-gen", "exercise-gen", "exercise-judge", "ability-assess",
                         "preview", "note-explain", "vocab-judge", "vocab-scan",
-                        "exam-import", "exam-grade", "concept-exercise-gen");
+                        "exam-import", "exam-grade", "concept-exercise-gen",
+                        "concept-memory-gen", "concept-quick-practice-gen");
 
         for (String purpose : registry.purposes()) {
             assertThat(registry.systemPrompt(purpose))
@@ -67,11 +69,35 @@ class PromptRegistryTest {
             assertThat(registry.versionLabel(purpose))
                     .as("version label of " + purpose)
                     .isEqualTo(purpose + "-v"
-                            + (java.util.List.of("concept-exercise-gen", "exam-import").contains(purpose) ? "3"
-                            : java.util.List.of("explain", "question-gen", "exercise-gen", "note-explain")
-                                    .contains(purpose) ? "2" : "1"));
+                            + (java.util.List.of("exam-import").contains(purpose) ? "4"
+                            : java.util.List.of("concept-exercise-gen").contains(purpose) ? "4"
+                            : java.util.List.of("explain", "question-gen", "exercise-gen", "note-explain",
+                                    "exam-grade", "concept-memory-gen",
+                                    "concept-quick-practice-gen").contains(purpose) ? "2" : "1"));
             assertThat(registry.render(purpose, allVars))
                     .as("rendered user prompt of " + purpose)
+                    .doesNotContain("{{");
+        }
+    }
+
+    @Test
+    void conceptGeneratorsForbidReusingLectureExamples() {
+        Map<String, String> vars = Map.ofEntries(
+                Map.entry("concept", "虚拟语气"), Map.entry("summary", "与事实相反的假设"),
+                Map.entry("difficultyLabel", "中级"), Map.entry("difficultyTarget", "高中"),
+                Map.entry("difficultyCefr", "B1"), Map.entry("learnerLevel", "B1"),
+                Map.entry("section", "OBJECTIVE"), Map.entry("questionCount", "10"),
+                Map.entry("requirements", "MCQ: 7; TRUE_FALSE: 3"),
+                Map.entry("techStack", "Java"), Map.entry("subPoints", "- 虚拟语气"),
+                Map.entry("existing", ""), Map.entry("lecture", "If I were you, I would ..."));
+        for (String purpose : java.util.List.of(
+                "concept-exercise-gen", "concept-memory-gen", "concept-quick-practice-gen")) {
+            assertThat(registry.systemPrompt(purpose))
+                    .as("system prompt of " + purpose)
+                    .contains("Never reuse the lecture's example sentences");
+            assertThat(registry.render(purpose, vars))
+                    .as("rendered user prompt of " + purpose)
+                    .contains("Do NOT copy, quote or lightly adapt any example sentence")
                     .doesNotContain("{{");
         }
     }

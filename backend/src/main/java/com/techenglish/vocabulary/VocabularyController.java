@@ -25,6 +25,13 @@ public class VocabularyController {
         return vocabularyService.due(user.id(), limit);
     }
 
+    /** PC 复习队列：已到期 + 24 小时内即将遗忘。 */
+    @GetMapping("/review-queue")
+    public VocabularyDtos.ReviewQueueResponse reviewQueue(@AuthenticationPrincipal AuthUser user,
+                                                          @RequestParam(defaultValue = "20") int limit) {
+        return vocabularyService.reviewQueue(user.id(), limit);
+    }
+
     @GetMapping
     public VocabularyDtos.VocabularyListResponse list(@AuthenticationPrincipal AuthUser user) {
         return vocabularyService.list(user.id());

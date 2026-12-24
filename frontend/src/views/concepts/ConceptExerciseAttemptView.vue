@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
+import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import ConceptExerciseResult from '@/components/concept/ConceptExerciseResult.vue'
+import ConceptQuestionNote from '@/components/concept/ConceptQuestionNote.vue'
 import { conceptExerciseApi } from '@/api'
 import { errorMessage } from '@/utils/error'
-import type { ConceptExerciseAttemptDetail } from '@/types/api'
+import type { ConceptExerciseAttemptDetail, ConceptExerciseNote } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,11 +16,17 @@ const router = useRouter()
 const setId = computed(() => Number(route.params.setId))
 const attemptId = computed(() => Number(route.params.attemptId))
 const detail = ref<ConceptExerciseAttemptDetail | null>(null)
+const notesByIndex = ref<Record<number, ConceptExerciseNote>>({})
+const noteBusy = reactive<Record<number, boolean>>({})
 const loading = ref(true)
 const error = ref('')
 
 function fmtDate(value: string): string {
   return dayjs(value).format('YYYY-MM-DD HH:mm')
+}
+
+function noteFor(index: number): ConceptExerciseNote | null {
+  return notesByIndex.value[index] ?? null
 }
 
 async function load() {
@@ -30,12 +38,55 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    detail.value = await conceptExerciseApi.attempt(setId.value, attemptId.value)
+    const [attemptDetail, notes] = await Promise.all([
+      conceptExerciseApi.attempt(setId.value, attemptId.value),
+      conceptExerciseApi.notes(setId.value, attemptId.value),
+    ])
+    detail.value = attemptDetail
+    notesByIndex.value = Object.fromEntries(notes.map((note) => [note.questionIndex, note]))
   } catch (err) {
     error.value = errorMessage(err, '加载做题记录失败')
     detail.value = null
+    notesByIndex.value = {}
   } finally {
     loading.value = false
+  }
+}
+
+async function saveNote(index: number, content: string) {
+  if (noteBusy[index]) return
+  noteBusy[index] = true
+  try {
+    const existing = notesByIndex.value[index]
+    const saved = existing
+      ? await conceptExerciseApi.updateNote(existing.id, content)
+      : await conceptExerciseApi.createNote(setId.value, attemptId.value, {
+          questionIndex: index,
+          content,
+        })
+    notesByIndex.value = { ...notesByIndex.value, [index]: saved }
+    ElMessage.success('笔记已保存')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存笔记失败，请重试'))
+  } finally {
+    noteBusy[index] = false
+  }
+}
+
+async function removeNote(index: number) {
+  const existing = notesByIndex.value[index]
+  if (!existing || noteBusy[index]) return
+  noteBusy[index] = true
+  try {
+    await conceptExerciseApi.removeNote(existing.id)
+    const next = { ...notesByIndex.value }
+    delete next[index]
+    notesByIndex.value = next
+    ElMessage.success('笔记已删除')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '删除笔记失败，请重试'))
+  } finally {
+    noteBusy[index] = false
   }
 }
 
@@ -86,11 +137,19 @@ onMounted(load)
             <span class="pill">交卷于 {{ fmtDate(detail.submittedAt) }}</span>
           </div>
           <h1>{{ detail.conceptName }}</h1>
-          <p>这是保存下来的作答记录，题目、你的答案、正确答案和解析都与交卷时一致。</p>
+          <p>这是保存下来的作答记录，题目、你的答案、正确答案和解析都与交卷时一致；每道题可以添加自己的笔记，笔记仅创建者可见。</p>
         </div>
       </header>
 
       <ConceptExerciseResult :result="detail.result">
+        <template #item-footer="{ item }">
+          <ConceptQuestionNote
+            :note="noteFor(item.index)"
+            :busy="Boolean(noteBusy[item.index])"
+            @save="(content) => saveNote(item.index, content)"
+            @delete="removeNote(item.index)"
+          />
+        </template>
         <div class="result-actions">
           <el-button @click="backToHistory">返回记录</el-button>
           <el-button @click="openPractice">再练一次</el-button>

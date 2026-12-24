@@ -36,6 +36,10 @@ public class ConceptExerciseSet extends BaseEntity {
     @Column(nullable = false, length = 30)
     private ConceptExerciseDifficulty difficulty;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ConceptExerciseMode mode = ConceptExerciseMode.FULL;
+
     @Column(name = "total_questions", nullable = false)
     private int totalQuestions;
 
@@ -62,4 +66,15 @@ public class ConceptExerciseSet extends BaseEntity {
 
     @Column(name = "prompt_version", length = 40)
     private String promptVersion;
+
+    /** 未交卷作答快照：answers 的 JSON；交卷时清空。 */
+    @Column(name = "draft_answers_json", columnDefinition = "MEDIUMTEXT")
+    private String draftAnswersJson;
+
+    /** 上次停留在第几题（0 基），用于恢复作答位置。 */
+    @Column(name = "draft_question_index")
+    private Integer draftQuestionIndex;
+
+    @Column(name = "draft_updated_at")
+    private Instant draftUpdatedAt;
 }

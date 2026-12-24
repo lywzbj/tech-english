@@ -1,6 +1,7 @@
 package com.techenglish.dashboard;
 
 import com.techenglish.plan.PlanDtos;
+import com.techenglish.review.ReviewDtos;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -38,7 +39,9 @@ public final class DashboardDtos {
             StatsDto stats,
             List<PlanDtos.TaskDto> todayTasks,
             PlanDtos.TaskDto nextTask,
-            List<SkillDto> skills
+            List<SkillDto> skills,
+            /** 今日回顾推送：昨天学过 / 艾宾浩斯到期 / 习题曾错 + 生词本待复习队列。 */
+            ReviewDtos.DailyReviewResponse dailyReview
     ) {
     }
 }

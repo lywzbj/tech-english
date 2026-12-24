@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import dayjs from 'dayjs'
 import QuestionChoice from '@/components/question/QuestionChoice.vue'
 import QuestionComposite from '@/components/question/QuestionComposite.vue'
@@ -9,18 +10,40 @@ import type { ConceptExerciseResultItem, ConceptExerciseSubmitResponse } from '@
 
 /**
  * 概念习题结算：总分卡 + 逐题回顾。
- * 复合题复用 QuestionComposite 的小题回顾态；造句/改写展示 AI 评语与参考答案。
+ * 复合题复用 QuestionComposite 的小题回顾态；造句/改写展示 AI 评语与参考答案；
+ * 填空题把 `~` 分隔的可接受答案展示为「答案 A / 答案 B」。
  */
-defineProps<{
+const props = defineProps<{
   result: ConceptExerciseSubmitResponse
 }>()
+
+defineSlots<{
+  default?: () => unknown
+  /** 每题卡片底部，供做题记录挂载题目笔记等附加内容。 */
+  'item-footer'?: (props: { item: ConceptExerciseResultItem; index: number }) => unknown
+}>()
+
+const hasComposite = computed(() =>
+  props.result.results.some((item) => isCompositeType(item.type)),
+)
 
 function scoreLabel(item: ConceptExerciseResultItem): string {
   return `${item.score} / ${item.maxScore} 分`
 }
 
 function answerLabel(item: ConceptExerciseResultItem): string {
-  return item.type === 'PRODUCE' || item.type === 'TRANSFORM' ? '参考答案' : '正确答案'
+  return item.type === 'PRODUCE' || item.type === 'TRANSFORM' || item.type === 'FILL_BLANK'
+    ? '参考答案'
+    : '正确答案'
+}
+
+function displayAnswer(item: ConceptExerciseResultItem): string {
+  if (item.type !== 'FILL_BLANK') return item.correctAnswer
+  return item.correctAnswer
+    .split('~')
+    .map((variant) => variant.trim())
+    .filter(Boolean)
+    .join(' / ')
 }
 
 function submittedLabel(value: string): string {
@@ -37,7 +60,9 @@ function submittedLabel(value: string): string {
       </div>
       <div class="score-meta">
         <h3>答对 {{ result.correctQuestions }} / {{ result.totalQuestions }} 题</h3>
-        <p>得分 {{ result.score }} / {{ result.maxScore }}（完形、阅读按小题计分）</p>
+        <p>
+          得分 {{ result.score }} / {{ result.maxScore }}<template v-if="hasComposite">（完形、阅读按小题计分）</template>
+        </p>
         <p>提交于 {{ submittedLabel(result.submittedAt) }}</p>
       </div>
     </div>
@@ -81,7 +106,7 @@ function submittedLabel(value: string): string {
           </template>
           <QuestionFeedback
             :correct="item.correct"
-            :correct-answer="item.correctAnswer"
+            :correct-answer="displayAnswer(item)"
             :answer-label="answerLabel(item)"
             :explanation="item.explanation || item.feedback"
           />
@@ -98,7 +123,7 @@ function submittedLabel(value: string): string {
           </div>
           <QuestionFeedback
             :correct="item.correct"
-            :correct-answer="item.correctAnswer"
+            :correct-answer="displayAnswer(item)"
             :answer-label="answerLabel(item)"
             :explanation="item.explanation"
           />
@@ -106,6 +131,8 @@ function submittedLabel(value: string): string {
             {{ item.yourAnswer ? 'AI 评语' : '提示' }}：{{ item.feedback }}
           </p>
         </QuestionStem>
+
+        <slot name="item-footer" :item="item" :index="i" />
       </div>
     </div>
 

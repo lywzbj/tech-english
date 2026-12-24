@@ -141,7 +141,9 @@ function normalizeDraft(items: ExamDraftItem[]): ExamDraftItem[] {
     subQuestions: (item.subQuestions ?? []).map((sub) => ({
       ...sub,
       options: [...(sub.options ?? [])],
+      answerMode: sub.answerMode ?? null,
     })),
+    wordBank: [...(item.wordBank ?? [])],
   }))
 }
 
@@ -354,8 +356,9 @@ function close() {
               <span v-else class="picked-empty">尚未选择文件</span>
             </div>
             <ul class="excel-tips">
-              <li>支持 .xlsx；题型可填 MCQ、TRUE_FALSE、FILL_BLANK、WRITING、CLOZE、READING 或对应中文名。</li>
-              <li>完形填空、阅读理解在「题目」表填写材料和题干，在「小题」表按大题号填写各小题。</li>
+              <li>支持 .xlsx；题型可填 MCQ、TRUE_FALSE、FILL_BLANK、WRITING、CLOZE、READING、DIALOGUE（补全对话）、WORD_FORM（方框选词）或对应中文名。</li>
+              <li>复合题在「题目」表填写材料和题干；补全对话、方框选词在「词框」列填写共享句子或单词，在「小题」表按大题号填写各小题。</li>
+              <li>「小题」表的「作答方式」可填 CHOICE（用小题选项）、BANK_CHOICE（选词框）、FILL（填词/短语）或 OPEN（写完整句子，AI 判分）；留空时按题型自动推断。</li>
               <li>模板中的「填写说明」工作表列出了每一列的填写规则和示例。</li>
             </ul>
             <div v-if="excelErrors.length" class="excel-errors">

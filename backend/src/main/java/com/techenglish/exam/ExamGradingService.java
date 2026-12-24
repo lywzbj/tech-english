@@ -101,9 +101,10 @@ public class ExamGradingService {
             }
         }
 
-        // Grade in paper order; queue non-blank subjective items for the AI batch.
+        // Grade in paper order; queue non-blank subjective items and open
+        // sub-questions for one AI batch.
         List<GradedItem> graded = new ArrayList<>();
-        List<GradedItem> forAi = new ArrayList<>();
+        List<AiTask> aiTasks = new ArrayList<>();
         for (ExamPaperQuestion link : links) {
             Question question = questions.get(link.getQuestionId());
             if (question == null) {
@@ -111,9 +112,9 @@ public class ExamGradingService {
             }
             boolean isSkipped = skipped.contains(link.getQuestionId());
             String answer = isSkipped ? "" : submitted.getOrDefault(link.getQuestionId(), "").trim();
-            GradedItem item = new GradedItem(link, question, answer);
+            GradedItem item = new GradedItem(link, question, answer, isSkipped);
             if (QuestionType.isComposite(question.getType())) {
-                gradeComposite(item);
+                prepareComposite(item, aiTasks);
             } else if (QuestionType.isSubjective(question.getType())) {
                 if (answer.isBlank()) {
                     item.score = BigDecimal.ZERO;
@@ -122,7 +123,7 @@ public class ExamGradingService {
                     item.feedback = isSkipped ? "已标记不会做，本题按 0 分计。" : "未作答，本题按 0 分计。";
                 } else {
                     item.judgedBy = ExamAttemptQuestion.JUDGED_BY_AI;
-                    forAi.add(item);
+                    aiTasks.add(AiTask.item(item));
                 }
             } else {
                 boolean correct = !isSkipped && gradeObjective(question, answer);
@@ -134,14 +135,14 @@ public class ExamGradingService {
             }
             graded.add(item);
         }
-        Map<Integer, ExamDtos.ExamGradeVerdict> verdicts = gradeSubjectiveWithAi(userId, forAi);
+        Map<Integer, ExamDtos.ExamGradeVerdict> verdicts = gradeSubjectiveWithAi(userId, aiTasks);
 
         Instant submittedAt = now;
         Integer elapsedSeconds = practice ? null
                 : (int) Math.min(Integer.MAX_VALUE, Math.max(0, elapsed));
         int overtime = !practice && elapsed > durationSeconds ? 1 : 0;
         return transactionTemplate.execute(status ->
-                persist(attempt, paper, graded, forAi, verdicts, submittedAt, elapsedSeconds, overtime));
+                persist(attempt, paper, graded, aiTasks, verdicts, submittedAt, elapsedSeconds, overtime));
     }
 
     /** Rebuilds a graded paper from stored rows — the historical review endpoint. */
@@ -182,7 +183,8 @@ public class ExamGradingService {
                     question == null ? null : question.getExplanation(),
                     row.getJudgedBy(),
                     question == null ? null : question.getMaterial(),
-                    subResults));
+                    subResults,
+                    question == null ? List.of() : readOptions(question.getWordBankJson())));
         }
         return new ExamApiDtos.SubmitResponse(
                 attempt.getId(), paper.getId(), paper.getName(), ExamPaperService.tagLabel(paper.getTag()),
@@ -205,20 +207,34 @@ public class ExamGradingService {
 
     /** One batched exam-grade call; null/missing entries degrade to zero-score verdicts. */
     private Map<Integer, ExamDtos.ExamGradeVerdict> gradeSubjectiveWithAi(
-            Long userId, List<GradedItem> forAi) {
-        if (forAi.isEmpty()) {
+            Long userId, List<AiTask> tasks) {
+        if (tasks.isEmpty()) {
             return Map.of();
         }
         List<Map<String, Object>> items = new ArrayList<>();
-        for (int i = 0; i < forAi.size(); i++) {
-            GradedItem item = forAi.get(i);
+        for (int i = 0; i < tasks.size(); i++) {
+            AiTask task = tasks.get(i);
+            GradedItem item = task.item;
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("index", i);
-            payload.put("type", item.question.getType());
-            payload.put("prompt", item.question.getPrompt());
-            payload.put("reference", item.question.getAnswer());
-            payload.put("maxScore", item.link.getScore());
-            payload.put("answer", item.answer);
+            if (task.sub != null) {
+                payload.put("kind", "SUBQUESTION");
+                payload.put("type", "OPEN");
+                payload.put("context", item.question.getMaterial() == null
+                        ? "" : item.question.getMaterial());
+                payload.put("prompt", item.question.getPrompt());
+                payload.put("question", task.sub.stem());
+                payload.put("reference", task.sub.answer());
+                payload.put("maxScore", task.sub.score());
+                payload.put("answer", task.userAnswer);
+            } else {
+                payload.put("kind", "ITEM");
+                payload.put("type", item.question.getType());
+                payload.put("prompt", item.question.getPrompt());
+                payload.put("reference", item.question.getAnswer());
+                payload.put("maxScore", item.link.getScore());
+                payload.put("answer", item.answer);
+            }
             items.add(payload);
         }
         String itemsJson;
@@ -233,7 +249,7 @@ public class ExamGradingService {
         if (verdicts.verdicts() != null) {
             for (ExamDtos.ExamGradeVerdict verdict : verdicts.verdicts()) {
                 if (verdict == null || verdict.index() == null
-                        || verdict.index() < 0 || verdict.index() >= forAi.size()) {
+                        || verdict.index() < 0 || verdict.index() >= tasks.size()) {
                     continue;
                 }
                 byIndex.putIfAbsent(verdict.index(), verdict);
@@ -244,20 +260,21 @@ public class ExamGradingService {
 
     /** Attempt rows, flow log, totals and the response — one short transaction. */
     private ExamApiDtos.SubmitResponse persist(ExamAttempt attempt, ExamPaper paper,
-                                               List<GradedItem> graded, List<GradedItem> forAi,
+                                               List<GradedItem> graded, List<AiTask> aiTasks,
                                                Map<Integer, ExamDtos.ExamGradeVerdict> verdicts,
                                                Instant submittedAt, Integer elapsedSeconds, int overtime) {
-        Map<GradedItem, ExamDtos.ExamGradeVerdict> aiVerdict = new HashMap<>();
-        for (int i = 0; i < forAi.size(); i++) {
-            aiVerdict.put(forAi.get(i), verdicts.get(i));
+        for (int i = 0; i < aiTasks.size(); i++) {
+            applyAiVerdict(aiTasks.get(i), verdicts.get(i));
+        }
+        for (GradedItem item : graded) {
+            if (QuestionType.isComposite(item.question.getType())) {
+                finalizeComposite(item);
+            }
         }
 
         BigDecimal total = BigDecimal.ZERO;
         List<ExamApiDtos.ResultItem> results = new ArrayList<>();
         for (GradedItem item : graded) {
-            if (forAi.contains(item)) {
-                applyAiVerdict(item, aiVerdict.get(item));
-            }
             total = total.add(item.score);
 
             ExamAttemptQuestion row = new ExamAttemptQuestion();
@@ -295,7 +312,8 @@ public class ExamGradingService {
                     item.question.getExplanation(),
                     item.judgedBy,
                     item.question.getMaterial(),
-                    item.subResults));
+                    item.subResults,
+                    readOptions(item.question.getWordBankJson())));
         }
 
         attempt.setStatus(ExamAttempt.STATUS_SUBMITTED);
@@ -312,7 +330,15 @@ public class ExamGradingService {
                 overtime == 1, elapsedSeconds, submittedAt, results);
     }
 
-    private void applyAiVerdict(GradedItem item, ExamDtos.ExamGradeVerdict verdict) {
+    private void applyAiVerdict(AiTask task, ExamDtos.ExamGradeVerdict verdict) {
+        if (task.sub == null) {
+            applyAiItemVerdict(task.item, verdict);
+            return;
+        }
+        applyAiSubVerdict(task, verdict);
+    }
+
+    private void applyAiItemVerdict(GradedItem item, ExamDtos.ExamGradeVerdict verdict) {
         if (item.judgedBy.equals(ExamAttemptQuestion.JUDGED_BY_AI) && item.correct != null) {
             return; // already settled (blank answer short-circuit)
         }
@@ -323,51 +349,125 @@ public class ExamGradingService {
             return;
         }
         BigDecimal max = item.link.getScore();
-        BigDecimal score = BigDecimal.valueOf(verdict.score()).setScale(2, RoundingMode.HALF_UP);
-        if (score.compareTo(BigDecimal.ZERO) < 0) {
-            score = BigDecimal.ZERO;
-        } else if (score.compareTo(max) > 0) {
-            score = max;
-        }
+        BigDecimal score = clampScore(verdict.score(), max);
         item.score = score;
         item.correct = score.compareTo(max.multiply(PASS_RATIO)) >= 0;
+        item.feedback = aiComment(verdict, item.correct);
+    }
+
+    private void applyAiSubVerdict(AiTask task, ExamDtos.ExamGradeVerdict verdict) {
+        List<ExamApiDtos.SubResult> results = new ArrayList<>(task.item.subResults);
+        if (task.subIndex < 0 || task.subIndex >= results.size()) {
+            return;
+        }
+        ExamApiDtos.SubResult old = results.get(task.subIndex);
+        BigDecimal max = old.maxScore() == null ? BigDecimal.ZERO : old.maxScore();
+        BigDecimal score;
+        boolean correct;
+        String feedback;
+        if (verdict == null || verdict.score() == null) {
+            score = BigDecimal.ZERO;
+            correct = false;
+            feedback = "AI 未返回本小题评分，按 0 分计。";
+        } else {
+            score = clampScore(verdict.score(), max);
+            correct = max.signum() <= 0 || score.compareTo(max.multiply(PASS_RATIO)) >= 0;
+            feedback = aiComment(verdict, correct);
+        }
+        results.set(task.subIndex, new ExamApiDtos.SubResult(
+                old.stem(), old.options(), old.yourAnswer(), old.correctAnswer(),
+                correct, score, max, old.explanation(), old.answerMode(),
+                ExamAttemptQuestion.JUDGED_BY_AI, feedback));
+        task.item.subResults = results;
+    }
+
+    private BigDecimal clampScore(Double raw, BigDecimal max) {
+        BigDecimal score = BigDecimal.valueOf(raw).setScale(2, RoundingMode.HALF_UP);
+        if (score.compareTo(BigDecimal.ZERO) < 0) {
+            return BigDecimal.ZERO;
+        }
+        return score.compareTo(max) > 0 ? max : score;
+    }
+
+    private String aiComment(ExamDtos.ExamGradeVerdict verdict, boolean correct) {
         String comment = verdict.comment() == null ? "" : verdict.comment().strip();
-        item.feedback = comment.isEmpty()
-                ? (item.correct ? "AI 判定达标。" : "AI 判定未达标，见解析。")
+        return comment.isEmpty()
+                ? (correct ? "AI 判定达标。" : "AI 判定未达标，见解析。")
                 : comment;
     }
 
     /**
-     * 复合题(CLOZE/READING)判分:逐小题比对给部分分,小节得分 = Σ小题分。
-     * 用户答案为小题文本的 JSON 数组(与小题顺序对齐);畸形输入按全空白处理。
+     * Prepares a composite item's sub-results. Choice/fill sub-questions are
+     * settled locally; non-blank OPEN sub-questions become one batch AI task.
      */
-    private void gradeComposite(GradedItem item) {
+    private void prepareComposite(GradedItem item, List<AiTask> aiTasks) {
         List<ExamApiDtos.SubQuestion> subs = readSubQuestions(item.question.getSubQuestionsJson());
+        List<String> bank = readOptions(item.question.getWordBankJson());
         List<String> given = parseUserAnswers(item.answer, subs.size());
-        BigDecimal score = BigDecimal.ZERO;
-        int rightCount = 0;
-        List<ExamApiDtos.SubResult> subResults = new ArrayList<>();
-        List<BreakdownLine> breakdown = new ArrayList<>();
+        List<ExamApiDtos.SubResult> results = new ArrayList<>();
+        boolean usesAi = false;
         for (int i = 0; i < subs.size(); i++) {
             ExamApiDtos.SubQuestion sub = subs.get(i);
             String userAnswer = given.get(i);
-            boolean correct = matchesSub(sub, userAnswer);
+            List<String> options = sub.options() == null ? List.of() : sub.options();
+            String mode = ExamAnswerMode.effective(
+                    item.question.getType(), sub.answerMode(), options, bank);
             BigDecimal max = sub.score() == null ? BigDecimal.ZERO : sub.score();
-            BigDecimal earned = correct ? max : BigDecimal.ZERO;
-            if (correct) {
+            if (ExamAnswerMode.isOpen(mode)) {
+                usesAi = true;
+                if (userAnswer.isBlank()) {
+                    String feedback = item.skipped
+                            ? "已标记不会做，本题按 0 分计。"
+                            : "未作答，本题按 0 分计。";
+                    results.add(new ExamApiDtos.SubResult(
+                            sub.stem(), options, userAnswer, sub.answer(), false,
+                            BigDecimal.ZERO, max, sub.explanation(), mode,
+                            ExamAttemptQuestion.JUDGED_BY_AI, feedback));
+                } else {
+                    results.add(new ExamApiDtos.SubResult(
+                            sub.stem(), options, userAnswer, sub.answer(), false,
+                            BigDecimal.ZERO, max, sub.explanation(), mode,
+                            ExamAttemptQuestion.JUDGED_BY_AI, "待 AI 评分。"));
+                    aiTasks.add(AiTask.sub(item, i, sub, userAnswer));
+                }
+                continue;
+            }
+            boolean correct = matchesSub(mode, sub, userAnswer);
+            String feedback = correct ? "回答正确。"
+                    : item.skipped ? "已标记不会做，本题按错题计。" : "回答错误，见解析。";
+            results.add(new ExamApiDtos.SubResult(
+                    sub.stem(), options, userAnswer, sub.answer(), correct,
+                    correct ? max : BigDecimal.ZERO, max, sub.explanation(), mode,
+                    ExamAttemptQuestion.JUDGED_BY_RULE, feedback));
+        }
+        item.subResults = results;
+        item.judgedBy = usesAi ? ExamAttemptQuestion.JUDGED_BY_AI : ExamAttemptQuestion.JUDGED_BY_RULE;
+    }
+
+    /** Sums finalized sub-results and stores the per-sub breakdown for history review. */
+    private void finalizeComposite(GradedItem item) {
+        List<ExamApiDtos.SubResult> results = item.subResults;
+        BigDecimal score = BigDecimal.ZERO;
+        int rightCount = 0;
+        boolean anyAi = false;
+        List<BreakdownLine> breakdown = new ArrayList<>();
+        for (ExamApiDtos.SubResult result : results) {
+            BigDecimal earned = result.score() == null ? BigDecimal.ZERO : result.score();
+            BigDecimal max = result.maxScore() == null ? BigDecimal.ZERO : result.maxScore();
+            score = score.add(earned);
+            if (result.correct()) {
                 rightCount++;
             }
-            score = score.add(earned);
-            subResults.add(new ExamApiDtos.SubResult(
-                    sub.stem(), sub.options() == null ? List.of() : sub.options(),
-                    userAnswer, sub.answer(), correct, earned, max, sub.explanation()));
-            breakdown.add(new BreakdownLine(correct, earned));
+            if (ExamAttemptQuestion.JUDGED_BY_AI.equals(result.judgedBy())) {
+                anyAi = true;
+            }
+            breakdown.add(new BreakdownLine(
+                    result.correct(), earned, result.judgedBy(), result.feedback()));
         }
         item.score = score.setScale(2, RoundingMode.HALF_UP);
-        item.correct = !subs.isEmpty() && rightCount == subs.size();
-        item.judgedBy = ExamAttemptQuestion.JUDGED_BY_RULE;
-        item.subResults = subResults;
-        item.feedback = compositeSummary(subResults);
+        item.correct = !results.isEmpty() && rightCount == results.size();
+        item.judgedBy = anyAi ? ExamAttemptQuestion.JUDGED_BY_AI : ExamAttemptQuestion.JUDGED_BY_RULE;
+        item.feedback = compositeSummary(results);
         try {
             item.feedbackJson = objectMapper.writeValueAsString(new CompositeBreakdown(breakdown));
         } catch (Exception ex) {
@@ -382,22 +482,29 @@ public class ExamGradingService {
         if (subs.isEmpty()) {
             return List.of();
         }
+        List<String> bank = readOptions(question.getWordBankJson());
         List<String> given = parseUserAnswers(userAnswersJson, subs.size());
         List<BreakdownLine> breakdown = readBreakdown(feedbackJson, subs.size());
         List<ExamApiDtos.SubResult> results = new ArrayList<>();
         for (int i = 0; i < subs.size(); i++) {
             ExamApiDtos.SubQuestion sub = subs.get(i);
+            List<String> options = sub.options() == null ? List.of() : sub.options();
+            String mode = ExamAnswerMode.effective(
+                    question.getType(), sub.answerMode(), options, bank);
             BreakdownLine line = breakdown.get(i);
             BigDecimal max = sub.score() == null ? BigDecimal.ZERO : sub.score();
+            String judgedBy = line.judgedBy() == null
+                    ? ExamAttemptQuestion.JUDGED_BY_RULE : line.judgedBy();
             results.add(new ExamApiDtos.SubResult(
-                    sub.stem(), sub.options() == null ? List.of() : sub.options(),
-                    given.get(i), sub.answer(), line.correct(), line.score(), max, sub.explanation()));
+                    sub.stem(), options, given.get(i), sub.answer(), line.correct(),
+                    line.score() == null ? BigDecimal.ZERO : line.score(), max,
+                    sub.explanation(), mode, judgedBy,
+                    line.feedback() == null ? "" : line.feedback()));
         }
         return results;
     }
 
     private List<BreakdownLine> readBreakdown(String feedbackJson, int expected) {
-        List<BreakdownLine> fallback = List.of();
         List<BreakdownLine> lines = new ArrayList<>();
         if (feedbackJson != null && !feedbackJson.isBlank()) {
             try {
@@ -412,7 +519,8 @@ public class ExamGradingService {
         }
         List<BreakdownLine> zeros = new ArrayList<>();
         for (int i = 0; i < expected; i++) {
-            zeros.add(new BreakdownLine(false, BigDecimal.ZERO));
+            zeros.add(new BreakdownLine(false, BigDecimal.ZERO,
+                    ExamAttemptQuestion.JUDGED_BY_RULE, ""));
         }
         return zeros;
     }
@@ -422,12 +530,13 @@ public class ExamGradingService {
         return "答对 " + right + "/" + subResults.size() + " 个小题。";
     }
 
-    /** 小题比对:有选项 = 选项文本全等(忽略大小写与多余空白);无选项 = {@code ~} 变体。 */
-    private boolean matchesSub(ExamApiDtos.SubQuestion sub, String given) {
+    /** 小题比对:选择类按选项/句框全文比对;填空题按 {@code ~} 变体比对。 */
+    private boolean matchesSub(String mode, ExamApiDtos.SubQuestion sub, String given) {
         if (given == null || given.isBlank() || sub.answer() == null || sub.answer().isBlank()) {
             return false;
         }
-        boolean choice = sub.options() != null && !sub.options().isEmpty();
+        boolean choice = ExamAnswerMode.CHOICE.name().equals(mode)
+                || ExamAnswerMode.BANK_CHOICE.name().equals(mode);
         if (choice) {
             return normalize(sub.answer()).equals(normalize(given));
         }
@@ -512,6 +621,7 @@ public class ExamGradingService {
         private final ExamPaperQuestion link;
         private final Question question;
         private final String answer;
+        private final boolean skipped;
         private BigDecimal score = BigDecimal.ZERO;
         private Boolean correct;
         private String judgedBy = ExamAttemptQuestion.JUDGED_BY_RULE;
@@ -521,10 +631,34 @@ public class ExamGradingService {
         /** 复合题的即时判分结果(非复合题为空列表,直接进提交响应)。 */
         private List<ExamApiDtos.SubResult> subResults = List.of();
 
-        private GradedItem(ExamPaperQuestion link, Question question, String answer) {
+        private GradedItem(ExamPaperQuestion link, Question question, String answer, boolean skipped) {
             this.link = link;
             this.question = question;
             this.answer = answer;
+            this.skipped = skipped;
+        }
+    }
+
+    /** One AI-graded target: a whole subjective item or an OPEN sub-question. */
+    private static final class AiTask {
+        private final GradedItem item;
+        private final int subIndex;
+        private final ExamApiDtos.SubQuestion sub;
+        private final String userAnswer;
+
+        private AiTask(GradedItem item, int subIndex, ExamApiDtos.SubQuestion sub, String userAnswer) {
+            this.item = item;
+            this.subIndex = subIndex;
+            this.sub = sub;
+            this.userAnswer = userAnswer;
+        }
+
+        private static AiTask item(GradedItem item) {
+            return new AiTask(item, -1, null, item.answer);
+        }
+
+        private static AiTask sub(GradedItem item, int index, ExamApiDtos.SubQuestion sub, String userAnswer) {
+            return new AiTask(item, index, sub, userAnswer);
         }
     }
 
@@ -532,6 +666,6 @@ public class ExamGradingService {
     private record CompositeBreakdown(List<BreakdownLine> items) {
     }
 
-    private record BreakdownLine(boolean correct, BigDecimal score) {
+    private record BreakdownLine(boolean correct, BigDecimal score, String judgedBy, String feedback) {
     }
 }

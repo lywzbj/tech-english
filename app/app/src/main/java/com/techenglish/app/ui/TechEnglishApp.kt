@@ -135,7 +135,11 @@ private fun Shell(app: AppViewModel) {
     Column(Modifier.fillMaxSize().background(Tech.colors.bg)) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                Tab.CONCEPTS -> ConceptsRoute(onOpenSync = { overlay = Overlay.SYNC })
+                Tab.CONCEPTS -> ConceptsRoute(
+                    authenticated = state.authenticated,
+                    onLogin = { overlay = Overlay.LOGIN },
+                    onOpenSync = { overlay = Overlay.SYNC },
+                )
                 Tab.READING -> ReadingRoute(
                     authenticated = state.authenticated,
                     onLogin = { overlay = Overlay.LOGIN },

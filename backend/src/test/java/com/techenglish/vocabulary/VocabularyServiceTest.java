@@ -6,6 +6,8 @@ import com.techenglish.plan.LearningEventService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -237,5 +239,55 @@ class VocabularyServiceTest {
         assertThat(card.pos()).isEqualTo("n.");
         assertThat(card.definitionZh()).isEqualTo("文章；物品；条款");
         verify(entryRepository).save(any(VocabEntry.class));
+    }
+
+    @Test
+    void reviewQueueCombinesDueAndUpcomingWords() {
+        UserVocab due = new UserVocab();
+        due.setId(1L);
+        due.setVocabId(11L);
+        due.setStatus(VocabStatus.LEARNING);
+        due.setIntervalDays(1);
+        due.setNextReviewAt(Instant.now().minus(2, ChronoUnit.HOURS));
+        UserVocab upcoming = new UserVocab();
+        upcoming.setId(2L);
+        upcoming.setVocabId(12L);
+        upcoming.setStatus(VocabStatus.NEW);
+        upcoming.setIntervalDays(0);
+        upcoming.setNextReviewAt(Instant.now().plus(6, ChronoUnit.HOURS));
+
+        VocabEntry latency = new VocabEntry();
+        latency.setId(11L);
+        latency.setLemma("latency");
+        latency.setPos("n.");
+        latency.setDefinitionZh("延迟");
+        VocabEntry throughput = new VocabEntry();
+        throughput.setId(12L);
+        throughput.setLemma("throughput");
+        throughput.setPos("n.");
+        throughput.setDefinitionZh("吞吐量");
+
+        when(userVocabRepository.countByUserIdAndNextReviewAtLessThanEqual(eq(1L), any(Instant.class)))
+                .thenReturn(1L);
+        when(userVocabRepository
+                .countByUserIdAndNextReviewAtGreaterThanAndNextReviewAtLessThanEqual(
+                        eq(1L), any(Instant.class), any(Instant.class)))
+                .thenReturn(1L);
+        when(userVocabRepository.countByUserIdAndLastReviewedAtIsNull(1L)).thenReturn(1L);
+        when(userVocabRepository.findByUserIdAndNextReviewAtLessThanEqualOrderByNextReviewAtAsc(
+                eq(1L), any(Instant.class), any())).thenReturn(List.of(due));
+        when(userVocabRepository
+                .findByUserIdAndNextReviewAtGreaterThanAndNextReviewAtLessThanEqualOrderByNextReviewAtAsc(
+                        eq(1L), any(Instant.class), any(Instant.class), any()))
+                .thenReturn(List.of(upcoming));
+        when(entryRepository.findAllById(any())).thenReturn(List.of(latency, throughput));
+
+        VocabularyDtos.ReviewQueueResponse queue = service.reviewQueue(1L, 10);
+
+        assertThat(queue.dueCount()).isEqualTo(1);
+        assertThat(queue.upcomingCount()).isEqualTo(1);
+        assertThat(queue.neverReviewedCount()).isEqualTo(1);
+        assertThat(queue.cards()).extracting(VocabularyDtos.VocabCard::lemma)
+                .containsExactly("latency", "throughput");
     }
 }

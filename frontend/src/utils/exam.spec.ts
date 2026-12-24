@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupByExamType } from './exam'
+import { groupByExamType, resolveAnswerMode } from './exam'
 
 interface Item {
   type: string
@@ -34,5 +34,20 @@ describe('groupByExamType', () => {
     expect(groups[0].items).toHaveLength(3)
     expect(groups[0].wrongCount).toBe(1)
     expect(groups[1].wrongCount).toBe(1)
+  })
+})
+
+
+describe('resolveAnswerMode', () => {
+  it('infers dialogue bank choices and word-form fills', () => {
+    expect(resolveAnswerMode('DIALOGUE', null, [], ['How are you?'])).toBe('BANK_CHOICE')
+    expect(resolveAnswerMode('DIALOGUE', null, [], [])).toBe('FILL')
+    expect(resolveAnswerMode('WORD_FORM', null, [], ['good'])).toBe('FILL')
+  })
+
+  it('keeps an explicit reading OPEN mode and defaults legacy rows by shape', () => {
+    expect(resolveAnswerMode('READING', 'OPEN', [], [])).toBe('OPEN')
+    expect(resolveAnswerMode('READING', null, ['a', 'b'], [])).toBe('CHOICE')
+    expect(resolveAnswerMode('CLOZE', null, [], [])).toBe('FILL')
   })
 })

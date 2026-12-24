@@ -443,6 +443,7 @@ class ExamsViewModel : ViewModel() {
                         maxScore = question.score,
                         subQuestionsJson = question.subQuestionsJson,
                         skipped = skipped,
+                        wordBankJson = question.wordBankJson,
                     )
                     total += graded.score
                     results.add(
@@ -464,7 +465,11 @@ class ExamsViewModel : ViewModel() {
                             score = graded.score,
                             correct = graded.correct,
                             judgedBy = graded.judgedBy,
-                            feedback = graded.feedback,
+                            feedback = if (ExamGrader.isComposite(question.type)) {
+                                ExamGrader.encodeBreakdown(graded) ?: graded.feedback
+                            } else {
+                                graded.feedback
+                            },
                             updatedAt = submittedAt,
                             localOnly = 1,
                             skipped = if (skipped) 1 else 0,
@@ -534,6 +539,22 @@ class ExamsViewModel : ViewModel() {
                 val question = questions[row.questionId] ?: return@mapNotNull null
                 val skipped = row.skipped == 1 ||
                     (row.answer.isNullOrBlank() && row.feedback.orEmpty().contains("不会做"))
+                val subResults = if (ExamGrader.isComposite(question.type)) {
+                    ExamGrader.decodeBreakdown(
+                        question.type, question.wordBankJson, question.subQuestionsJson,
+                        row.answer, row.feedback,
+                    )
+                } else {
+                    emptyList()
+                }
+                val pending = subResults.any { it.pending }
+                val feedback = when {
+                    subResults.isNotEmpty() && pending ->
+                        "客观小题已判，开放题将在联网同步后由 AI 评分。"
+                    subResults.isNotEmpty() ->
+                        "答对 ${subResults.count { it.correct }}/${subResults.size} 个小题。"
+                    else -> row.feedback.orEmpty()
+                }
                 ResultView.ResultItem(
                     question = question,
                     yourAnswer = row.answer.orEmpty(),
@@ -542,7 +563,9 @@ class ExamsViewModel : ViewModel() {
                         maxScore = row.maxScore,
                         correct = row.correct,
                         judgedBy = row.judgedBy,
-                        feedback = row.feedback.orEmpty(),
+                        feedback = feedback,
+                        subResults = subResults,
+                        pending = pending,
                     ),
                     skipped = skipped,
                 )

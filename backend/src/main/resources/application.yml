@@ -90,9 +90,11 @@ app:
       note-explain: ${AI_PROMPT_VERSION_NOTE_EXPLAIN:v2}
       vocab-judge: ${AI_PROMPT_VERSION_VOCAB_JUDGE:v1}
       vocab-scan: ${AI_PROMPT_VERSION_VOCAB_SCAN:v1}
-      exam-import: ${AI_PROMPT_VERSION_EXAM_IMPORT:v3}
-      exam-grade: ${AI_PROMPT_VERSION_EXAM_GRADE:v1}
-      concept-exercise-gen: ${AI_PROMPT_VERSION_CONCEPT_EXERCISE_GEN:v3}
+      exam-import: ${AI_PROMPT_VERSION_EXAM_IMPORT:v4}
+      exam-grade: ${AI_PROMPT_VERSION_EXAM_GRADE:v2}
+      concept-exercise-gen: ${AI_PROMPT_VERSION_CONCEPT_EXERCISE_GEN:v4}
+      concept-memory-gen: ${AI_PROMPT_VERSION_CONCEPT_MEMORY_GEN:v2}
+      concept-quick-practice-gen: ${AI_PROMPT_VERSION_CONCEPT_QUICK_PRACTICE_GEN:v2}
   # 单词查询：默认走有道在线词典，断网或在线未收录时回退离线词库。
   # 离线词库与业务主库分离，只读小连接池，不参与 JPA/事务；由
   # scripts/build-youdao-db.py 生成，路径相对 backend/ 启动目录。

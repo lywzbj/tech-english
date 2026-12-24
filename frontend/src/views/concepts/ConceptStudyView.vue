@@ -3,17 +3,32 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, Edit, List, Notebook, Reading, Tickets } from '@element-plus/icons-vue'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Edit,
+  List,
+  Notebook,
+  Reading,
+  Tickets,
+} from '@element-plus/icons-vue'
 import { conceptApi, conceptNoteApi } from '@/api'
 import ContentDrawer from '@/components/common/ContentDrawer.vue'
 import ConceptNoteDialog from '@/components/concept/ConceptNoteDialog.vue'
 import ConceptNoteSelectionBar from '@/components/concept/ConceptNoteSelectionBar.vue'
 import ConceptNotesPanel from '@/components/concept/ConceptNotesPanel.vue'
 import ReadingToc from '@/components/reading/ReadingToc.vue'
+import { adjacentKnowledgeNodes } from '@/utils/conceptTree'
 import { extractToc, renderMarkdown } from '@/utils/markdown'
 import { errorMessage } from '@/utils/error'
 import { BLOCK_SELECTOR, findTextRange, normalizeForMatch, wrapTextMatches } from '@/utils/textMatch'
-import type { ConceptNote, ConceptNoteType, ConceptNodeDetail } from '@/types/api'
+import type {
+  ConceptNote,
+  ConceptNoteType,
+  ConceptNodeDetail,
+  ConceptTree,
+  ConceptTreeNode,
+} from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,6 +43,39 @@ const nodeId = computed(() => {
   const id = Number(value)
   return Number.isFinite(id) ? id : null
 })
+
+// 上下知识点按左侧知识树的深度优先顺序切换，只跳过目录/根节点。
+const tree = ref<ConceptTree | null>(null)
+let treeRequest: Promise<void> | null = null
+
+function ensureTree() {
+  if (tree.value || treeRequest) return treeRequest
+  treeRequest = conceptApi
+    .tree()
+    .then((data) => {
+      tree.value = data
+    })
+    .catch(() => {
+      // 知识树加载失败只影响上下知识点导航，不影响当前讲义阅读。
+    })
+    .finally(() => {
+      treeRequest = null
+    })
+  return treeRequest
+}
+
+const adjacent = computed(() => {
+  if (!tree.value || nodeId.value == null) return { previous: null, next: null }
+  return adjacentKnowledgeNodes(tree.value.root, nodeId.value)
+})
+const previousNode = computed(() => adjacent.value.previous)
+const nextNode = computed(() => adjacent.value.next)
+const previousTitle = computed(() =>
+  previousNode.value ? `上一个知识点：${previousNode.value.name}` : '已经是第一个知识点',
+)
+const nextTitle = computed(() =>
+  nextNode.value ? `下一个知识点：${nextNode.value.name}` : '已经是最后一个知识点',
+)
 
 const isKnowledge = computed(() => detail.value?.nodeType === 'KNOWLEDGE')
 const html = computed(() => renderMarkdown(detail.value?.contentMd ?? ''))
@@ -83,6 +131,11 @@ function goEdit() {
   if (detail.value) {
     router.push({ name: 'concept-edit', params: { id: detail.value.id } })
   }
+}
+
+function openKnowledgeNode(node: ConceptTreeNode | null) {
+  if (!node) return
+  router.push({ name: 'concept-study', params: { id: node.id } })
 }
 
 /* ---- 讲义笔记：列表 / 高亮 / 定位 / 编辑 ---- */
@@ -332,6 +385,7 @@ async function load() {
   error.value = ''
   detail.value = null
   resetNotes()
+  void ensureTree()
   try {
     detail.value = await conceptApi.node(nodeId.value)
   } catch (err) {
@@ -340,10 +394,14 @@ async function load() {
   } finally {
     loading.value = false
   }
-  if (detail.value && isKnowledge.value) {
+  if (detail.value && isKnowledge.value && nodeId.value != null) {
     await nextTick()
     refreshNoteMarks()
     void loadNotes()
+    // 记录本次学习/回顾：后端同一天只记一次，按艾宾浩斯曲线推进下次回顾时间。
+    void conceptApi.study(nodeId.value).catch(() => {
+      // 学习记录失败不影响讲义阅读，下次打开会再次尝试。
+    })
   }
 }
 
@@ -379,13 +437,31 @@ watch(html, () => nextTick(refreshNoteMarks))
             返回概念知识
           </button>
           <div class="study-topbar-actions">
+            <el-button
+              size="small"
+              :disabled="!previousNode"
+              :title="previousTitle"
+              @click="openKnowledgeNode(previousNode)"
+            >
+              <el-icon><ArrowLeft /></el-icon>
+              上一个知识点
+            </el-button>
             <el-button size="small" @click="goPractice">
               <el-icon><Tickets /></el-icon>
-              习题练习
+              要点练习
             </el-button>
             <el-button size="small" @click="goEdit">
               <el-icon><Edit /></el-icon>
               编辑讲义
+            </el-button>
+            <el-button
+              size="small"
+              :disabled="!nextNode"
+              :title="nextTitle"
+              @click="openKnowledgeNode(nextNode)"
+            >
+              下一个知识点
+              <el-icon><ArrowRight /></el-icon>
             </el-button>
           </div>
         </div>
@@ -516,6 +592,7 @@ watch(html, () => nextTick(refreshNoteMarks))
 .study-topbar-actions {
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

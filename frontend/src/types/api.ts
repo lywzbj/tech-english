@@ -90,6 +90,31 @@ export interface ConceptNodeUpdateRequest {
   contentMd?: string | null
 }
 
+/** 打开讲义后记录的复习状态；同一天重复打开不会重复推进阶段。 */
+export interface ConceptStudyRecordResponse {
+  conceptNodeId: number
+  lastStudiedOn: string
+  nextReviewOn: string
+  reviewStage: number
+  reviewCount: number
+  advanced: boolean
+}
+
+/** 今日回顾推送原因：昨天学过 / 艾宾浩斯到期（即将遗忘）/ 习题曾错。 */
+export type ConceptReviewReason = 'YESTERDAY' | 'EBBINGHAUS' | 'WRONG'
+
+export interface ConceptReviewItem {
+  nodeId: number
+  name: string
+  summary?: string | null
+  reasons: ConceptReviewReason[]
+  lastStudiedOn?: string | null
+  nextReviewOn?: string | null
+  reviewStage: number
+  wrongCount: number
+  wrongSubPoints: string[]
+}
+
 // ---- 概念讲义个人笔记（选中批注 / 整节笔记） ----
 
 /** 只影响标签与高亮颜色，不参与 AI；同一段原文每人每个节点只留一条。 */
@@ -150,8 +175,25 @@ export interface ConceptExerciseLevel {
   estimatedMinutes: number
 }
 
+export type ConceptExerciseMode = 'FULL' | 'QUICK' | 'MEMORY'
+
+export interface ConceptMemoryMix {
+  questionCount: number
+  mcqCount: number
+  fillBlankCount: number
+  produceCount: number
+}
+
+export interface ConceptMemoryPracticeConfig {
+  minQuestions: number
+  maxQuestions: number
+  defaultQuestions: number
+  mixes: ConceptMemoryMix[]
+}
+
 export interface ConceptExerciseSetSummary {
   id: number
+  mode: ConceptExerciseMode
   difficulty: ConceptExerciseDifficultyCode
   difficultyLabel: string
   totalQuestions: number
@@ -162,6 +204,10 @@ export interface ConceptExerciseSetSummary {
   bestScore?: number | null
   createdAt: string
   lastAttemptAt?: string | null
+  /** 未交卷草稿中已作答的题数；没有草稿时为 0。 */
+  draftAnsweredCount?: number
+  /** 未交卷草稿最近一次保存时间；没有草稿时为空。 */
+  draftUpdatedAt?: string | null
 }
 
 export interface ConceptSubPointStat {
@@ -180,6 +226,8 @@ export interface ConceptExerciseSetup {
   recommendedDifficulty: ConceptExerciseDifficultyCode
   aiConfigured: boolean
   levels: ConceptExerciseLevel[]
+  /** 要点记忆练习的滑块范围与各题量对应的题型配比。 */
+  memoryPractice?: ConceptMemoryPracticeConfig
   /** 讲义二级标题对应的细分知识点，以及当前账号的历史正确率。 */
   subPoints: ConceptSubPointStat[]
   sets: ConceptExerciseSetSummary[]
@@ -201,6 +249,7 @@ export interface ConceptExerciseQuestion {
 
 export interface ConceptExerciseSetDetail {
   id: number
+  mode: ConceptExerciseMode
   conceptNodeId: number
   conceptName: string
   difficulty: ConceptExerciseDifficultyCode
@@ -209,11 +258,31 @@ export interface ConceptExerciseSetDetail {
   maxScore: number
   createdAt: string
   questions: ConceptExerciseQuestion[]
+  /** 未交卷作答草稿；没有草稿时为空。 */
+  draft?: ConceptExerciseDraftSnapshot | null
 }
 
 export interface ConceptExerciseAnswerItem {
   index: number
   answer: string
+}
+
+/** 未交卷时自动保存的作答快照，交卷后清空。 */
+export interface ConceptExerciseDraftSnapshot {
+  answers: ConceptExerciseAnswerItem[]
+  lastQuestionIndex: number
+  updatedAt: string
+}
+
+export interface ConceptExerciseSaveDraftRequest {
+  answers: ConceptExerciseAnswerItem[]
+  lastQuestionIndex: number
+}
+
+export interface ConceptExerciseSaveDraftResponse {
+  /** 草稿被清空（所有答案为空）时为空。 */
+  savedAt?: string | null
+  answeredCount: number
 }
 
 export interface ConceptExerciseSubResult {
@@ -276,6 +345,8 @@ export interface ConceptExerciseAttemptHistory {
   totalQuestions: number
   maxScore: number
   attempts: ConceptExerciseAttemptSummary[]
+  /** 尚未交卷的作答草稿；没有草稿时为空。 */
+  draft?: ConceptExerciseDraftSnapshot | null
 }
 
 export interface ConceptExerciseAttemptDetail {
@@ -289,6 +360,21 @@ export interface ConceptExerciseAttemptDetail {
   maxScore: number
   submittedAt: string
   result: ConceptExerciseSubmitResponse
+}
+
+/** 做题记录中挂在某道题上的个人笔记，仅创建者可见。 */
+export interface ConceptExerciseNote {
+  id: number
+  attemptId: number
+  questionIndex: number
+  content: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ConceptExerciseNoteCreateRequest {
+  questionIndex: number
+  content: string
 }
 
 export interface GrammarTopic {
@@ -480,6 +566,14 @@ export interface VocabCard {
 
 export interface DueVocabResponse {
   dueCount: number
+  cards: VocabCard[]
+}
+
+/** PC 复习队列：已到期（含从未复习）+ 24 小时内即将遗忘。 */
+export interface VocabReviewQueueResponse {
+  dueCount: number
+  upcomingCount: number
+  neverReviewedCount: number
   cards: VocabCard[]
 }
 
@@ -825,6 +919,14 @@ export interface Skill {
   note: string
 }
 
+export interface DailyReview {
+  date: string
+  concepts: ConceptReviewItem[]
+  conceptTotal: number
+  conceptsReviewedToday: number
+  vocab: VocabReviewQueueResponse
+}
+
 export interface Dashboard {
   greeting: string
   displayName: string
@@ -836,6 +938,7 @@ export interface Dashboard {
   todayTasks: Task[]
   nextTask: Task | null
   skills: Skill[]
+  dailyReview: DailyReview
 }
 
 export interface SearchResult {
@@ -1017,21 +1120,27 @@ export interface ExamQuestionCard {
   sortOrder: number
   material?: string | null
   subQuestions?: ExamSubQuestionView[]
+  wordBank?: string[] | null
 }
 
-/** 复合题小题的展示形态(服务端已剥离答案)。options 为空 = 填空型小题。 */
+/** Which control a composite sub-question uses. */
+export type ExamAnswerMode = 'CHOICE' | 'BANK_CHOICE' | 'FILL' | 'OPEN'
+
+/** 复合题小题的展示形态(服务端已剥离答案)。 */
 export interface ExamSubQuestionView {
   stem: string
   options: string[]
+  answerMode?: ExamAnswerMode | string | null
 }
 
-/** 复合题(CLOZE/READING)小题:一篇材料 + 若干小题。 */
+/** 复合题(CLOZE/READING/DIALOGUE/WORD_FORM)小题:共享材料 + 可选词框。 */
 export interface ExamSubQuestionDraft {
   stem: string
   options: string[]
   answer: string
   explanation: string
   score: number
+  answerMode?: ExamAnswerMode | string | null
 }
 
 export type ExamMode = 'PRACTICE' | 'EXAM'
@@ -1088,6 +1197,8 @@ export interface ExamQuestionContent {
   material?: string
   /** 复合题：小题列表(含答案与分值)，小节总分 = Σ小题分。 */
   subQuestions?: ExamSubQuestionDraft[]
+  /** 复合题：补全对话的句框 / 方框选词的单词框。 */
+  wordBank?: string[]
 }
 
 /** 一道 AI 解析出的草稿题（审核页可编辑，确认后入库）。 */
@@ -1137,6 +1248,7 @@ export interface ExamStartQuestion {
   score: number
   material?: string | null
   subQuestions?: ExamSubQuestionView[]
+  wordBank?: string[] | null
 }
 
 export interface ExamStartResponse {
@@ -1176,6 +1288,7 @@ export interface ExamResultItem {
   judgedBy: string
   material?: string | null
   subResults?: ExamSubResult[]
+  wordBank?: string[] | null
 }
 
 /** 复合题逐小题判分明细。 */
@@ -1188,6 +1301,9 @@ export interface ExamSubResult {
   score: number
   maxScore: number
   explanation: string
+  answerMode?: ExamAnswerMode | string | null
+  judgedBy?: string | null
+  feedback?: string | null
 }
 
 export interface ExamSubmitResponse {

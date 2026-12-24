@@ -114,6 +114,7 @@ public final class SyncDtos {
             String explanation,
             String material,
             String subQuestionsJson,
+            String wordBankJson,
             Integer sortOrder,
             Instant updatedAt,
             int deleted

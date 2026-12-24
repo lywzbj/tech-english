@@ -3,6 +3,7 @@
 .kotlin/
 .idea/
 local.properties
+ai.properties
 build/
 captures/
 .externalNativeBuild/

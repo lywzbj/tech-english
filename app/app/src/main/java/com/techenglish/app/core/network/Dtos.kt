@@ -117,6 +117,7 @@ data class QuestionRow(
     val explanation: String? = null,
     val material: String? = null,
     val subQuestionsJson: String? = null,
+    val wordBankJson: String? = null,
     val sortOrder: Int? = null,
     val updatedAt: String? = null,
     val deleted: Int = 0,

@@ -105,11 +105,18 @@ fun ExamResultScreen(
                             TechPill("用时 ${formatElapsed(result.elapsedSeconds ?: 0)}", tone = PillTone.PLAIN)
                         }
                         if (result.overtime) TechPill("超时", tone = PillTone.AMBER)
+                        if (result.results.any { it.graded.pending }) {
+                            TechPill("开放题待联网评分", tone = PillTone.AMBER)
+                        }
                         TechPill("${result.results.size} 题", tone = PillTone.PLAIN)
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "成绩已保存在本机；登录并同步后并入账号历史",
+                        if (result.results.any { it.graded.pending }) {
+                            "当前仅计入已判分小题；联网同步后由 AI 回填开放题与最终总分"
+                        } else {
+                            "成绩已保存在本机；登录并同步后并入账号历史"
+                        },
                         style = TechTypography.mono.copy(fontSize = 10.sp),
                         color = Tech.colors.faint,
                     )
@@ -217,6 +224,10 @@ private fun ResultQuestionCard(index: Int, item: ExamsViewModel.ResultView.Resul
                     Spacer(Modifier.width(8.dp))
                     TechPill("不会做", tone = PillTone.AMBER)
                 }
+                if (graded.pending) {
+                    Spacer(Modifier.width(8.dp))
+                    TechPill("待评分", tone = PillTone.AMBER)
+                }
             }
             Spacer(Modifier.height(12.dp))
             Text(question.prompt, style = TechTypography.question, color = Tech.colors.ink)
@@ -233,6 +244,31 @@ private fun ResultQuestionCard(index: Int, item: ExamsViewModel.ResultView.Resul
                             style = TechTypography.question.copy(lineHeight = 22.sp),
                             color = Tech.colors.inkSoft,
                         )
+                    }
+                }
+                val bank = ExamGrader.parseOptions(question.wordBankJson)
+                if (bank.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    TechCard(background = Tech.colors.greenSoft) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                if (question.type == "DIALOGUE") "备选句子" else "方框",
+                                style = TechTypography.eyebrow,
+                                color = Tech.colors.green,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            bank.forEachIndexed { bankIndex, entry ->
+                                Text(
+                                    if (question.type == "DIALOGUE") {
+                                        "${String.format("%c", 'A'.code + bankIndex)}. $entry"
+                                    } else {
+                                        entry
+                                    },
+                                    style = TechTypography.question.copy(lineHeight = 22.sp),
+                                    color = Tech.colors.ink,
+                                )
+                            }
+                        }
                     }
                 }
                 graded.subResults.forEachIndexed { subIndex, sub ->
@@ -308,19 +344,45 @@ private fun ResultQuestionCard(index: Int, item: ExamsViewModel.ResultView.Resul
 
 @Composable
 private fun SubResultRow(index: Int, sub: ExamGrader.SubResult) {
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .background(Tech.colors.surface2, TechShapes.sm)
             .padding(12.dp),
     ) {
-        Text("${index + 1}. ${sub.stem}", style = TechTypography.question, modifier = Modifier.weight(1f),
-            color = Tech.colors.ink)
-        Text(
-            if (sub.correct) "✓ ${trimDouble(sub.score)}" else "✗ 0",
-            style = TechTypography.mono.copy(fontSize = 12.sp),
-            color = if (sub.correct) Tech.colors.correct else Tech.colors.wrong,
-        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                "${index + 1}. ${sub.stem}",
+                style = TechTypography.question,
+                modifier = Modifier.weight(1f),
+                color = Tech.colors.ink,
+            )
+            Text(
+                when {
+                    sub.pending -> "待评分"
+                    sub.correct -> "✓ ${trimDouble(sub.score)}"
+                    else -> "✗ 0"
+                },
+                style = TechTypography.mono.copy(fontSize = 12.sp),
+                color = when {
+                    sub.pending -> Tech.colors.amberText
+                    sub.correct -> Tech.colors.correct
+                    else -> Tech.colors.wrong
+                },
+            )
+        }
+        if (sub.yourAnswer.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text("你的作答：${sub.yourAnswer}", style = TechTypography.body, color = Tech.colors.inkSoft)
+        }
+        if (!sub.pending) {
+            Spacer(Modifier.height(4.dp))
+            Text("参考答案：${sub.correctAnswer.orEmpty()}", style = TechTypography.body, color = Tech.colors.correct)
+        }
+        sub.feedback?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = TechTypography.body.copy(fontSize = 11.sp), color = Tech.colors.muted)
+        }
     }
 }
 

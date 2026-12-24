@@ -52,6 +52,9 @@ fun extractQuestionWords(question: PracticeQuestion): List<CollectedWord> {
         if (sub.stem.isNotBlank()) texts.add(sub.stem)
         sub.options.filter { it.isNotBlank() }.forEach { texts.add(it) }
     }
+    ExamGrader.parseOptions(question.wordBankJson)
+        .filter { it.isNotBlank() }
+        .forEach { texts.add(it) }
     ExamGrader.parseOptions(question.optionsJson)
         .filter { it.isNotBlank() }
         .forEach { texts.add(it) }

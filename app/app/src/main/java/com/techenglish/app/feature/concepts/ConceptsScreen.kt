@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,14 +57,30 @@ import com.techenglish.app.core.ui.TechPill
  * 概念知识页：树列表（点目录展开、点知识节点整行进讲义）+ 讲义阅读（TOC 底部弹层）。
  */
 @Composable
-fun ConceptsRoute(onOpenSync: () -> Unit = {}) {
+fun ConceptsRoute(
+    authenticated: Boolean = false,
+    onLogin: () -> Unit = {},
+    onOpenSync: () -> Unit = {},
+) {
     val vm: ConceptsViewModel = viewModel()
+    val practiceVm: ConceptPracticeViewModel = viewModel()
     val nodes by vm.nodes.collectAsState()
     val study by vm.study.collectAsState()
+    val practice by practiceVm.state.collectAsState()
 
-    // 展开状态与滚动位置放在路由层：进讲义再返回时仍停留在原来的目录位置。
+    // 展开状态与滚动位置放在路由层：进讲义/练习再返回时仍停留在原来的位置。
     var expandedIds by remember { mutableStateOf(setOf<Long>()) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val studyScroll = rememberScrollState()
+
+    LaunchedEffect(study.node?.id) {
+        if (study.node != null) studyScroll.scrollTo(0)
+    }
+
+    if (practice !is ConceptPracticeState.Closed) {
+        ConceptPracticeScreen(practiceVm, practice)
+        return
+    }
 
     if (study.node != null) {
         StudyScreen(
@@ -70,8 +88,16 @@ fun ConceptsRoute(onOpenSync: () -> Unit = {}) {
             toc = study.toc,
             focusAnchor = study.focusAnchor,
             focusTick = study.focusTick,
+            scrollState = studyScroll,
             onBack = { vm.closeStudy() },
             onTocPick = { vm.focusHeading(it) },
+            onPractice = {
+                if (!authenticated) {
+                    onLogin()
+                } else {
+                    practiceVm.open(study.node!!.id, study.node!!.name)
+                }
+            },
         )
         return
     }
@@ -239,11 +265,12 @@ fun StudyScreen(
     toc: List<TocEntry>,
     focusAnchor: String?,
     focusTick: Int,
+    scrollState: ScrollState = rememberScrollState(),
     onBack: () -> Unit,
     onTocPick: (String) -> Unit,
+    onPractice: (() -> Unit)? = null,
 ) {
     var tocOpen by remember { mutableStateOf(false) }
-    val scrollState = rememberScrollState()
     val hasLecture = !node.contentMd.isNullOrBlank()
 
     BackHandler {
@@ -266,6 +293,17 @@ fun StudyScreen(
                     modifier = Modifier.clickable { onBack() },
                 )
                 Spacer(Modifier.weight(1f))
+                if (hasLecture && onPractice != null) {
+                    Text(
+                        "练习",
+                        color = Tech.colors.green,
+                        style = TechTypography.body,
+                        modifier = Modifier.clickable { onPractice() },
+                    )
+                }
+                if (hasLecture && onPractice != null && toc.isNotEmpty()) {
+                    Spacer(Modifier.width(14.dp))
+                }
                 if (toc.isNotEmpty()) {
                     Text(
                         "目录",
@@ -323,6 +361,34 @@ fun StudyScreen(
                                     color = Tech.colors.inkSoft,
                                 )
                             }
+                        }
+                    }
+                }
+                if (hasLecture && onPractice != null) {
+                    Spacer(Modifier.height(14.dp))
+                    TechCard(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .clickable { onPractice() },
+                    ) {
+                        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+                            Eyebrow("QUICK PRACTICE · 随堂速练")
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "读完这一节，练几道题",
+                                style = TechTypography.body.copy(
+                                    fontFamily = TechTypography.fontReading,
+                                    fontSize = 17.sp,
+                                ),
+                                color = Tech.colors.ink,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "AI 根据本讲义出 5–20 道选择/判断题，帮助巩固记忆 ›",
+                                style = TechTypography.body.copy(fontSize = 13.sp),
+                                color = Tech.colors.muted,
+                            )
                         }
                     }
                 }

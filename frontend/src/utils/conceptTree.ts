@@ -20,6 +20,30 @@ export function findConceptNode(root: ConceptTreeNode, id: number): ConceptTreeN
   return null
 }
 
+export interface AdjacentConceptNodes {
+  previous: ConceptTreeNode | null
+  next: ConceptTreeNode | null
+}
+
+/**
+ * Previous / next KNOWLEDGE node in the same depth-first order the left tree
+ * renders, skipping ROOT and DIRECTORY nodes that have no lecture page.
+ */
+export function adjacentKnowledgeNodes(
+  root: ConceptTreeNode,
+  currentId: number,
+): AdjacentConceptNodes {
+  const knowledgeNodes = flattenConceptTree(root).filter(
+    (node) => node.nodeType === 'KNOWLEDGE',
+  )
+  const index = knowledgeNodes.findIndex((node) => node.id === currentId)
+  if (index < 0) return { previous: null, next: null }
+  return {
+    previous: index > 0 ? knowledgeNodes[index - 1] : null,
+    next: index < knowledgeNodes.length - 1 ? knowledgeNodes[index + 1] : null,
+  }
+}
+
 export interface ConceptParentOption {
   id: number
   name: string

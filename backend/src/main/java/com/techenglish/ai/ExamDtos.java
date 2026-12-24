@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * DTOs for the two exam-paper AI purposes. Mirrors the JSON shapes of
- * {@code prompts/exam-import/v1-*.md} and {@code prompts/exam-grade/v1-*.md}.
+ * {@code prompts/exam-import/v4-*.md} and {@code prompts/exam-grade/v2-*.md}.
  *
  * <p>Import output is a DRAFT: it rides back to the review page unvalidated and
  * unpersisted; {@code ExamImportService} re-checks every item and the learner
@@ -17,7 +17,8 @@ public final class ExamDtos {
 
     /**
      * One extracted question. {@code type} is normalised by the model to
-     * MCQ / TRUE_FALSE / FILL_BLANK / WRITING / CLOZE / READING; {@code answer} follows the same
+     * MCQ / TRUE_FALSE / FILL_BLANK / WRITING / CLOZE / READING / DIALOGUE / WORD_FORM;
+     * {@code answer} follows the same
      * conventions as the question bank (full option text, TRUE/FALSE,
      * {@code ~}-separated accepted fill-blank answers, or a writing model answer).
      *
@@ -34,22 +35,24 @@ public final class ExamDtos {
             String explanation,
             Integer suggestedScore,
             String material,
-            List<ExamSubQuestion> subQuestions
+            List<ExamSubQuestion> subQuestions,
+            List<String> wordBank
     ) {
     }
 
     /**
-     * One sub-question of a composite item (a cloze blank or a reading question).
-     * Non-empty {@code options} = pick-one; empty options = typed fill-in, with
-     * acceptable answers joined by {@code ~}. {@code suggestedScore} is on this
-     * sub-question's own scale.
+     * One sub-question of a composite item (a cloze blank, dialogue blank or
+     * reading question). {@code answerMode} is CHOICE / BANK_CHOICE / FILL / OPEN;
+     * null infers the legacy options-or-fill shape. {@code suggestedScore} is on
+     * this sub-question's own scale.
      */
     public record ExamSubQuestion(
             String stem,
             List<String> options,
             String answer,
             String explanation,
-            Integer suggestedScore
+            Integer suggestedScore,
+            String answerMode
     ) {
     }
 

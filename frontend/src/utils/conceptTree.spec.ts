@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildConceptSelectOptions, buildParentOptions, findConceptNode, flattenConceptTree } from './conceptTree'
+import {
+  adjacentKnowledgeNodes,
+  buildConceptSelectOptions,
+  buildParentOptions,
+  findConceptNode,
+  flattenConceptTree,
+} from './conceptTree'
 import type { ConceptTreeNode } from '@/types/api'
 
 function sampleTree(): ConceptTreeNode {
@@ -54,6 +60,35 @@ describe('concept tree helpers', () => {
   it('finds a nested node by id', () => {
     expect(findConceptNode(sampleTree(), 3)?.name).toBe('时态')
     expect(findConceptNode(sampleTree(), 999)).toBeNull()
+  })
+
+  it('finds adjacent knowledge nodes in tree order and skips directories', () => {
+    const root = sampleTree()
+    root.children[0].children[0].children.push({
+      id: 5,
+      parentId: 3,
+      nodeType: 'KNOWLEDGE',
+      name: '过去时',
+      sortOrder: 10,
+      depth: 3,
+      hasContent: true,
+      children: [],
+    })
+
+    expect(adjacentKnowledgeNodes(root, 3)).toMatchObject({
+      previous: null,
+      next: { id: 5 },
+    })
+    expect(adjacentKnowledgeNodes(root, 5)).toMatchObject({
+      previous: { id: 3 },
+      next: { id: 4 },
+    })
+    expect(adjacentKnowledgeNodes(root, 4)).toMatchObject({
+      previous: { id: 5 },
+      next: null,
+    })
+    expect(adjacentKnowledgeNodes(root, 2)).toEqual({ previous: null, next: null })
+    expect(adjacentKnowledgeNodes(root, 999)).toEqual({ previous: null, next: null })
   })
 
   it('excludes a node and its descendants from parent options', () => {

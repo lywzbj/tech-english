@@ -5,12 +5,12 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * 本地判分器：规则与后端 ExamGradingService 完全一致——
+ * 本地判分器：规则与后端 ExamGradingService 保持一致——
  * - normalize：strip + 空白折叠 + lowercase；
  * - MCQ/TRUE_FALSE：选项全文比对；
  * - FILL_BLANK：`~` 分隔变体；
- * - 复合题（CLOZE/READING）：逐小题判分部分得分，材料块整体无单一答案；
- * - 主观题（WRITING/TRANSFORM/TRANSLATE/PRODUCE）：无法离线判分，标记 pending。
+ * - 复合题：逐小题判分；BANK_CHOICE 比对句框文本，FILL 比对 `~` 变体；
+ * - OPEN 开放小题无法离线判分，标记 pending，联网同步后由服务器回填。
  */
 object ExamGrader {
 
@@ -24,17 +24,18 @@ object ExamGrader {
         val answer: String? = null,
         val explanation: String? = null,
         val score: Double? = null,
+        val answerMode: String? = null,
     )
 
     data class Graded(
         val score: Double,
         val maxScore: Double,
         val correct: Boolean?,
-        /** RULE=本地规则判分；AI=需要服务器（主观题 pending）。 */
+        /** RULE=本地规则判分；AI=需要服务器（主观题/开放小题 pending）。 */
         val judgedBy: String,
         val feedback: String,
         val subResults: List<SubResult> = emptyList(),
-        /** 主观题：true 表示等同步后由服务器判。 */
+        /** 开放小题待联网评分：本地分数不是最终成绩。 */
         val pending: Boolean = false,
     )
 
@@ -46,14 +47,76 @@ object ExamGrader {
         val score: Double,
         val maxScore: Double,
         val explanation: String?,
+        val answerMode: String? = null,
+        val judgedBy: String? = null,
+        val feedback: String? = null,
+        val pending: Boolean = false,
     )
 
-    fun isComposite(type: String): Boolean = type == "CLOZE" || type == "READING"
+    fun isComposite(type: String): Boolean =
+        type == "CLOZE" || type == "READING" || type == "DIALOGUE" || type == "WORD_FORM"
 
     fun isSubjective(type: String): Boolean =
         type == "WRITING" || type == "TRANSFORM" || type == "TRANSLATE" || type == "PRODUCE"
 
     fun isChoice(type: String): Boolean = type == "MCQ" || type == "TRUE_FALSE"
+
+    @Serializable
+    private data class StoredBreakdown(val items: List<StoredLine> = emptyList())
+
+    @Serializable
+    private data class StoredLine(
+        val correct: Boolean = false,
+        val score: Double = 0.0,
+        val judgedBy: String? = null,
+        val feedback: String? = null,
+        val pending: Boolean = false,
+    )
+
+    /** 复合题逐小题明细编码进 attempt.feedback，历史回看可直接还原。 */
+    fun encodeBreakdown(graded: Graded): String? {
+        if (graded.subResults.isEmpty()) return null
+        val stored = StoredBreakdown(graded.subResults.map {
+            StoredLine(it.correct, it.score, it.judgedBy, it.feedback, it.pending)
+        })
+        return runCatching { json.encodeToString(stored) }.getOrNull()
+    }
+
+    /**
+     * 从服务器/本地保存的 feedback 明细还原复合题逐小题结果。旧数据或普通文本
+     * 返回空列表，由调用方退化到整题展示。
+     */
+    fun decodeBreakdown(
+        type: String,
+        wordBankJson: String?,
+        subQuestionsJson: String?,
+        answerJson: String?,
+        feedbackJson: String?,
+    ): List<SubResult> {
+        if (feedbackJson.isNullOrBlank() || !feedbackJson.trimStart().startsWith("{")) return emptyList()
+        val stored = runCatching { json.decodeFromString<StoredBreakdown>(feedbackJson) }.getOrNull()
+            ?: return emptyList()
+        val subs = parseSubQuestions(subQuestionsJson)
+        if (subs.isEmpty() || stored.items.size != subs.size) return emptyList()
+        val bank = parseOptions(wordBankJson)
+        val given = decodeCompositeAnswers(answerJson, subs.size)
+        return subs.mapIndexed { index, sub ->
+            val line = stored.items[index]
+            SubResult(
+                stem = sub.stem,
+                yourAnswer = given[index],
+                correctAnswer = sub.answer,
+                correct = line.correct,
+                score = line.score,
+                maxScore = sub.score ?: 0.0,
+                explanation = sub.explanation,
+                answerMode = resolveMode(type, sub, bank),
+                judgedBy = line.judgedBy,
+                feedback = line.feedback,
+                pending = line.pending,
+            )
+        }
+    }
 
     fun parseOptions(optionsJson: String?): List<String> =
         runCatching { json.decodeFromString<List<String>>(optionsJson ?: "[]") }.getOrElse { emptyList() }
@@ -61,6 +124,19 @@ object ExamGrader {
     fun parseSubQuestions(subQuestionsJson: String?): List<SubQuestion> =
         runCatching { json.decodeFromString<List<SubQuestion>>(subQuestionsJson ?: "[]") }
             .getOrElse { emptyList() }
+
+    /** 旧数据没有 answerMode 时按题型和结构推断，与后端一致。 */
+    fun resolveMode(type: String, sub: SubQuestion, wordBank: List<String>): String {
+        val explicit = sub.answerMode?.trim()?.uppercase()
+        if (explicit in setOf("CHOICE", "BANK_CHOICE", "FILL", "OPEN")) return explicit!!
+        val hasOptions = sub.options.any { it.isNotBlank() }
+        val hasBank = wordBank.any { it.isNotBlank() }
+        return when (type) {
+            "DIALOGUE" -> if (hasBank && !hasOptions) "BANK_CHOICE" else "FILL"
+            "WORD_FORM" -> "FILL"
+            else -> if (hasOptions) "CHOICE" else "FILL"
+        }
+    }
 
     /** 复合题用户答案编码：小题答案数组的 JSON 串；全部未答时存空串（与前端一致）。 */
     fun encodeCompositeAnswers(answers: List<String>): String {
@@ -107,10 +183,14 @@ object ExamGrader {
         maxScore: Double,
         subQuestionsJson: String? = null,
         skipped: Boolean = false,
+        wordBankJson: String? = null,
     ): Graded {
         val bankAnswer = answer.orEmpty()
         if (isComposite(type)) {
-            return gradeComposite(type, subQuestionsJson, if (skipped) "" else given, maxScore)
+            return gradeComposite(
+                type, wordBankJson, subQuestionsJson,
+                if (skipped) "" else given, maxScore, skipped,
+            )
         }
         if (skipped) {
             return if (isSubjective(type)) {
@@ -154,44 +234,93 @@ object ExamGrader {
         )
     }
 
-    private fun gradeComposite(type: String, subQuestionsJson: String?, given: String, maxScore: Double): Graded {
+    private fun gradeComposite(
+        type: String,
+        wordBankJson: String?,
+        subQuestionsJson: String?,
+        given: String,
+        maxScore: Double,
+        skipped: Boolean,
+    ): Graded {
         val subs = parseSubQuestions(subQuestionsJson)
         if (subs.isEmpty()) {
             return Graded(0.0, maxScore, null, "RULE", "复合题缺少小题定义。")
         }
+        val bank = parseOptions(wordBankJson)
         val givenList = decodeCompositeAnswers(given, subs.size)
         var score = 0.0
         var right = 0
+        var usesAi = false
+        var hasPending = false
         val subResults = ArrayList<SubResult>()
         for (i in subs.indices) {
             val sub = subs[i]
             val userAnswer = givenList[i]
             val subMax = sub.score ?: 0.0
-            val correct = matchesSub(sub, userAnswer)
+            val mode = resolveMode(type, sub, bank)
+            if (mode == "OPEN") {
+                usesAi = true
+                if (userAnswer.isBlank()) {
+                    val feedback = if (skipped) "已标记不会做，本题按 0 分计。" else "未作答，本题按 0 分计。"
+                    subResults.add(
+                        SubResult(
+                            sub.stem, userAnswer, sub.answer, false, 0.0, subMax,
+                            sub.explanation, mode, "AI", feedback, pending = false,
+                        )
+                    )
+                } else {
+                    hasPending = true
+                    subResults.add(
+                        SubResult(
+                            sub.stem, userAnswer, sub.answer, false, 0.0, subMax,
+                            sub.explanation, mode, "AI", "待联网评分。", pending = true,
+                        )
+                    )
+                }
+                continue
+            }
+            val correct = matchesSub(mode, sub, userAnswer)
             val earned = if (correct) subMax else 0.0
             if (correct) right++
             score += earned
+            val feedback = when {
+                correct -> "回答正确。"
+                skipped -> "已标记不会做，本题按错题计。"
+                else -> "回答错误，见解析。"
+            }
             subResults.add(
-                SubResult(sub.stem, userAnswer, sub.answer, correct, earned, subMax, sub.explanation)
+                SubResult(
+                    sub.stem, userAnswer, sub.answer, correct, earned, subMax,
+                    sub.explanation, mode, "RULE", feedback, pending = false,
+                )
             )
         }
-        // 分数保留两位（与后端 setScale(2, HALF_UP) 一致）。
         val rounded = Math.round(score * 100.0) / 100.0
+        val correct = if (hasPending) null else right == subs.size
+        val feedback = if (hasPending) {
+            if (subResults.any { !it.pending }) {
+                "客观小题已判，开放题将在联网同步后由 AI 评分。"
+            } else {
+                "开放题将在联网同步后由 AI 评分。"
+            }
+        } else {
+            "答对 $right/${subs.size} 个小题。"
+        }
         return Graded(
             rounded,
             maxScore,
-            subs.isNotEmpty() && right == subs.size,
-            "RULE",
-            "答对 $right/${subs.size} 个小题。",
+            correct,
+            if (usesAi) "AI" else "RULE",
+            feedback,
             subResults,
+            pending = hasPending,
         )
     }
 
-    /** 小题比对：有选项=全文比对；无选项=~ 变体（后端 matchesSub）。 */
-    private fun matchesSub(sub: SubQuestion, given: String): Boolean {
+    /** 小题比对：选择类比对全文；填空题比对 `~` 变体（后端 matchesSub）。 */
+    private fun matchesSub(mode: String, sub: SubQuestion, given: String): Boolean {
         if (given.isBlank() || sub.answer.isNullOrBlank()) return false
-        val choice = sub.options.isNotEmpty()
-        if (choice) {
+        if (mode == "CHOICE" || mode == "BANK_CHOICE") {
             return normalize(sub.answer) == normalize(given)
         }
         return sub.answer.split(ANSWER_SEPARATOR).any {

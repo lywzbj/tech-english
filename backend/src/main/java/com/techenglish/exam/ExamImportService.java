@@ -129,8 +129,10 @@ public class ExamImportService {
         String type = normalised != null ? normalised
                 : (item.options() != null && item.options().size() >= 2 ? "MCQ" : "FILL_BLANK");
         boolean composite = QuestionType.isComposite(type);
+        List<String> bank = composite
+                ? normaliseWordBank(type, item.wordBank()) : List.of();
         List<ExamApiDtos.SubQuestion> subs = composite
-                ? normaliseSubQuestions(item.subQuestions(), type) : List.of();
+                ? normaliseSubQuestions(item.subQuestions(), type, bank) : List.of();
         // 复合题小节分 = Σ小题分;小题缺失时退回普通题默认分(反正会被校验标红)。
         BigDecimal score = composite && !subs.isEmpty()
                 ? subs.stream().map(ExamApiDtos.SubQuestion::score).reduce(BigDecimal.ZERO, BigDecimal::add)
@@ -145,33 +147,73 @@ public class ExamImportService {
                 score,
                 List.of(),
                 item.material() == null ? "" : item.material().strip(),
-                subs);
+                subs,
+                bank);
         return new ExamApiDtos.DraftItem(draft.tempId(), draft.type(), draft.prompt(),
                 draft.options(), draft.answer(), draft.explanation(), draft.score(),
-                validate(draft, false), draft.material(), draft.subQuestions());
+                validate(draft, false), draft.material(), draft.subQuestions(), draft.wordBank());
     }
 
     /** Strips model noise out of sub-questions and backfills per-blank default scores. */
     private List<ExamApiDtos.SubQuestion> normaliseSubQuestions(
-            List<ExamDtos.ExamSubQuestion> raw, String type) {
+            List<ExamDtos.ExamSubQuestion> raw, String type, List<String> wordBank) {
         if (raw == null) {
             return List.of();
         }
-        BigDecimal fallback = "CLOZE".equals(type) ? DEFAULT_CLOZE_SUB_SCORE : DEFAULT_READING_SUB_SCORE;
+        BigDecimal fallback = "READING".equals(type)
+                ? DEFAULT_READING_SUB_SCORE : DEFAULT_CLOZE_SUB_SCORE;
         List<ExamApiDtos.SubQuestion> subs = new ArrayList<>();
         for (ExamDtos.ExamSubQuestion sub : raw) {
             if (sub == null) {
                 continue;
             }
+            String answer = sub.answer() == null ? "" : sub.answer().strip();
+            if ("DIALOGUE".equals(type) && !wordBank.isEmpty()) {
+                answer = resolveDialogueLetter(answer, wordBank);
+            }
             subs.add(new ExamApiDtos.SubQuestion(
                     sub.stem() == null ? "" : sub.stem().strip(),
                     ExamQuestionContent.cleanOptions(sub.options()).stream().map(String::strip).toList(),
-                    sub.answer() == null ? "" : sub.answer().strip(),
+                    answer,
                     sub.explanation() == null ? "" : sub.explanation().strip(),
                     sub.suggestedScore() != null && sub.suggestedScore() > 0
-                            ? BigDecimal.valueOf(sub.suggestedScore()) : fallback));
+                            ? BigDecimal.valueOf(sub.suggestedScore()) : fallback,
+                    sub.answerMode()));
         }
-        return subs;
+        return ExamQuestionContent.normaliseSubQuestions(type, subs, wordBank);
+    }
+
+    /** Dialogue banks may still arrive as "A. sentence" despite the prompt. */
+    private static List<String> normaliseWordBank(String type, List<String> raw) {
+        List<String> bank = ExamQuestionContent.cleanWordBank(raw);
+        if ("WORD_FORM".equals(type)) {
+            // 方框偶尔被模型整行吐成一个字符串（"her，eight，meet"），按分隔符拆开。
+            return bank.stream()
+                    .flatMap(entry -> List.of(entry.split("[,，、;；]")).stream())
+                    .map(String::strip)
+                    .filter(entry -> !entry.isBlank())
+                    .toList();
+        }
+        if (!"DIALOGUE".equals(type)) {
+            return bank;
+        }
+        return bank.stream()
+                .map(entry -> entry.replaceFirst("^\\s*[A-Ga-g]\\s*[.、．:：)）]\\s*", "").strip())
+                .filter(entry -> !entry.isBlank())
+                .toList();
+    }
+
+    /** If the key says "A" while the bank stores sentences, map the letter to its sentence. */
+    private static String resolveDialogueLetter(String answer, List<String> bank) {
+        if (answer.length() != 1) {
+            return answer;
+        }
+        char ch = Character.toUpperCase(answer.charAt(0));
+        if (ch < 'A' || ch > 'G') {
+            return answer;
+        }
+        int index = ch - 'A';
+        return index < bank.size() ? bank.get(index) : answer;
     }
 
     private List<ExamApiDtos.DraftItem> renumber(List<ExamApiDtos.DraftItem> drafts) {
@@ -180,7 +222,7 @@ public class ExamImportService {
             ExamApiDtos.DraftItem item = drafts.get(i);
             renumbered.add(new ExamApiDtos.DraftItem(i, item.type(), item.prompt(), item.options(),
                     item.answer(), item.explanation(), item.score(), item.warnings(),
-                    item.material(), item.subQuestions()));
+                    item.material(), item.subQuestions(), item.wordBank()));
         }
         return renumbered;
     }

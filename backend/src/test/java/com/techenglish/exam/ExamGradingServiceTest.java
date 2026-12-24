@@ -249,6 +249,100 @@ class ExamGradingServiceTest {
     }
 
     @Test
+    void dialogueAndWordFormGradeLocallyAgainstTheirBanks() {
+        Question dialogue = compositeQuestion(1L, "exam-d1", "DIALOGUE", "A: ___1___\nB: I'm fine.",
+                """
+                [{"stem":"1","answerMode":"BANK_CHOICE","options":[],"answer":"How are you?","explanation":"问候","score":1}]""");
+        dialogue.setWordBankJson("""
+                ["How are you?","Where are you going?"]""");
+        Question wordForm = compositeQuestion(2L, "exam-w1", "WORD_FORM", "She is the ___1___ student.",
+                """
+                [{"stem":"1","answerMode":"FILL","options":[],"answer":"best~the best","explanation":"最高级","score":2}]""");
+        wordForm.setWordBankJson("""
+                ["good","care"]""");
+        stubPaperWith(dialogue, wordForm);
+        stubAttempt(30, 60);
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(
+                        new ExamApiDtos.AnswerItem(1L, "[\"How are you?\"]"),
+                        new ExamApiDtos.AnswerItem(2L, "[\"the best\"]"))));
+
+        verify(aiGateway, never()).gradeExamAnswers(anyLong(), anyMap());
+        assertThat(response.results().get(0).subResults().get(0).answerMode()).isEqualTo("BANK_CHOICE");
+        assertThat(response.results().get(0).score()).isEqualByComparingTo("1");
+        assertThat(response.results().get(1).subResults().get(0).answerMode()).isEqualTo("FILL");
+        assertThat(response.results().get(1).correct()).isTrue();
+        assertThat(response.results().get(1).score()).isEqualByComparingTo("2");
+        assertThat(response.results().get(1).wordBank()).containsExactly("good", "care");
+        assertThat(response.score()).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void readingOpenSubquestionIsGradedByAiWithContextAndHistorySurvives() {
+        Question reading = compositeQuestion(1L, "exam-r1", "READING", "The museum opens at 9:00.",
+                """
+                [{"stem":"Q1","answerMode":"CHOICE","options":["9:00","10:00"],"answer":"9:00","explanation":"","score":2},
+                 {"stem":"When does the museum open?","answerMode":"OPEN","options":[],"answer":"It opens at 9:00.","explanation":"细节题","score":2}]""");
+        stubPaperWith(reading);
+        stubAttempt(30, 60);
+        var payloadCaptor = org.mockito.ArgumentCaptor.forClass(Map.class);
+        when(aiGateway.gradeExamAnswers(anyLong(), payloadCaptor.capture()))
+                .thenReturn(new ExamDtos.ExamGradePayload(
+                        List.of(new ExamDtos.ExamGradeVerdict(0, 2.0, "句子完整，信息准确。"))));
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(
+                        new ExamApiDtos.AnswerItem(1L, "[\"9:00\",\"It opens at nine.\"]"))));
+
+        String itemsJson = String.valueOf(payloadCaptor.getValue().get("items"));
+        assertThat(itemsJson).contains("SUBQUESTION", "The museum opens at 9:00.",
+                "When does the museum open?", "It opens at 9:00.", "It opens at nine.");
+        ExamApiDtos.ResultItem result = response.results().get(0);
+        assertThat(result.subResults()).hasSize(2);
+        assertThat(result.subResults().get(0).judgedBy()).isEqualTo(ExamAttemptQuestion.JUDGED_BY_RULE);
+        assertThat(result.subResults().get(1).judgedBy()).isEqualTo(ExamAttemptQuestion.JUDGED_BY_AI);
+        assertThat(result.subResults().get(1).feedback()).contains("句子完整");
+        assertThat(result.score()).isEqualByComparingTo("4");
+        assertThat(result.correct()).isTrue();
+        assertThat(result.judgedBy()).isEqualTo(ExamAttemptQuestion.JUDGED_BY_AI);
+
+        var rowCaptor = org.mockito.ArgumentCaptor.forClass(ExamAttemptQuestion.class);
+        verify(attemptQuestionRepository).save(rowCaptor.capture());
+        when(attemptQuestionRepository.findByAttemptIdAndDeletedOrderByIdAsc(ATTEMPT_ID, 0))
+                .thenReturn(rowCaptor.getAllValues());
+        ExamApiDtos.SubmitResponse replay = service.attemptDetail(USER_ID, ATTEMPT_ID);
+        ExamApiDtos.SubResult replayed = replay.results().get(0).subResults().get(1);
+        assertThat(replayed.answerMode()).isEqualTo("OPEN");
+        assertThat(replayed.judgedBy()).isEqualTo(ExamAttemptQuestion.JUDGED_BY_AI);
+        assertThat(replayed.feedback()).contains("句子完整");
+        assertThat(replayed.score()).isEqualByComparingTo("2");
+    }
+
+    @Test
+    void missingOpenSubVerdictOnlyZeroesThatSubquestion() {
+        Question reading = compositeQuestion(1L, "exam-r1", "READING", "Passage.",
+                """
+                [{"stem":"Q1","answerMode":"CHOICE","options":["a","b"],"answer":"a","explanation":"","score":2},
+                 {"stem":"Why?","answerMode":"OPEN","options":[],"answer":"Because ...","explanation":"","score":2}]""");
+        stubPaperWith(reading);
+        stubAttempt(30, 60);
+        when(aiGateway.gradeExamAnswers(anyLong(), anyMap()))
+                .thenReturn(new ExamDtos.ExamGradePayload(List.of()));
+
+        ExamApiDtos.SubmitResponse response = service.submit(USER_ID, ATTEMPT_ID,
+                new ExamApiDtos.SubmitRequest(List.of(
+                        new ExamApiDtos.AnswerItem(1L, "[\"a\",\"My sentence.\"]"))));
+
+        ExamApiDtos.ResultItem result = response.results().get(0);
+        assertThat(result.subResults().get(0).score()).isEqualByComparingTo("2");
+        assertThat(result.subResults().get(1).score()).isEqualByComparingTo("0");
+        assertThat(result.subResults().get(1).feedback()).contains("AI 未返回");
+        assertThat(result.score()).isEqualByComparingTo("2");
+        assertThat(result.correct()).isFalse();
+    }
+
+    @Test
     void compositeWithBlankAnswerScoresEverySubQuestionZero() {
         Question cloze = compositeQuestion(1L, "exam-c1", "CLOZE", "Passage ...",
                 """

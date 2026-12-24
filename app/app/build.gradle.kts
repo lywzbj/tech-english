@@ -1,4 +1,5 @@
 import org.gradle.api.JavaVersion
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -6,6 +7,39 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+// App 端概念随堂速练直连模型的连接配置（含 API Key）。
+// 打包时写入 BuildConfig 随 APK 内置；优先级：Gradle 属性 > 环境变量 > app/ai.properties。
+val aiConfigFile = rootProject.file("ai.properties")
+val aiConfig = Properties().apply {
+    if (aiConfigFile.exists()) {
+        aiConfigFile.inputStream().use { load(it) }
+    }
+}
+
+fun aiConfigValue(name: String, default: String = ""): String {
+    val gradleValue = (project.findProperty(name) as String?)?.trim().orEmpty()
+    if (gradleValue.isNotEmpty()) return gradleValue
+    val envValue = System.getenv(name)?.trim().orEmpty()
+    if (envValue.isNotEmpty()) return envValue
+    val fileValue = aiConfig.getProperty(name)?.trim().orEmpty()
+    if (fileValue.isNotEmpty()) return fileValue
+    return default
+}
+
+fun buildConfigString(value: String): String =
+    "\"" + value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r") + "\""
+
+val appAiBaseUrl = aiConfigValue("AI_BASE_URL", "https://api.deepseek.com/v1")
+val appAiModel = aiConfigValue("AI_MODEL", "deepseek-chat")
+val appAiApiKey = aiConfigValue("AI_API_KEY")
+if (appAiApiKey.isBlank()) {
+    logger.warn("AI_API_KEY 未配置：概念随堂速练将不可用，请参考 app/ai.properties.example 配置 app/ai.properties 后重新打包。")
 }
 
 android {
@@ -19,6 +53,13 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "AI_BASE_URL", buildConfigString(appAiBaseUrl))
+        buildConfigField("String", "AI_MODEL", buildConfigString(appAiModel))
+        buildConfigField("String", "AI_API_KEY", buildConfigString(appAiApiKey))
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
@@ -56,6 +97,8 @@ dependencies {
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+    implementation(libs.openai.client)
+    implementation(libs.ktor.client.cio)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.commonmark)

@@ -890,6 +890,7 @@ public class SyncService {
         return new SyncDtos.QuestionRow(question.getId(), question.getQuestionKey(), question.getDomain(),
                 question.getType(), question.getPrompt(), question.getOptionsJson(), question.getAnswer(),
                 question.getExplanation(), question.getMaterial(), question.getSubQuestionsJson(),
-                question.getSortOrder(), question.getUpdatedAt(), question.getDeleted());
+                question.getWordBankJson(), question.getSortOrder(), question.getUpdatedAt(),
+                question.getDeleted());
     }
 }

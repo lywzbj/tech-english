@@ -8,7 +8,7 @@ import ConceptNodeSelect from '@/components/concept/ConceptNodeSelect.vue'
 import ExamImportDialog from '@/components/exam/ExamImportDialog.vue'
 import ExamQuestionDialog from '@/components/exam/ExamQuestionDialog.vue'
 import { errorMessage } from '@/utils/error'
-import { examTypeLabel, groupByExamType } from '@/utils/exam'
+import { answerModeLabel, examTypeLabel, groupByExamType, resolveAnswerMode } from '@/utils/exam'
 import type {
   ExamPaperDetail,
   ExamPaperRequest,
@@ -207,12 +207,15 @@ onMounted(() => {
                   <div>
                     <p class="q-prompt">{{ question.prompt }}</p>
                     <p v-if="question.material" class="q-material">{{ question.material }}</p>
+                    <ul v-if="question.wordBank?.length" class="q-options">
+                      <li v-for="entry in question.wordBank" :key="entry">{{ entry }}</li>
+                    </ul>
                     <ul v-if="question.options.length" class="q-options">
                       <li v-for="option in question.options" :key="option">{{ option }}</li>
                     </ul>
                     <ul v-if="question.subQuestions?.length" class="q-subs">
                       <li v-for="(sub, subIndex) in question.subQuestions" :key="subIndex">
-                        {{ sub.stem || `第 ${subIndex + 1} 小题` }}{{ sub.options.length ? `（${sub.options.length} 个选项）` : '（填空）' }}
+                        {{ sub.stem || `第 ${subIndex + 1} 小题` }}（{{ answerModeLabel(resolveAnswerMode(question.type, sub.answerMode, sub.options, question.wordBank || [])) }}）
                       </li>
                     </ul>
                     <div class="q-meta">

@@ -2,17 +2,21 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
-import { ElMessage } from 'element-plus'
-import { Collection, EditPen, Reading, Trophy } from '@element-plus/icons-vue'
+import { Reading } from '@element-plus/icons-vue'
 import { use } from 'echarts/core'
 import { RadarChart } from 'echarts/charts'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
 import VChart from 'vue-echarts'
-import { dashboardApi, grammarApi, planApi } from '@/api'
+import { dashboardApi } from '@/api'
 import { errorMessage } from '@/utils/error'
 import { useTheme } from '@/composables/useTheme'
-import type { Dashboard, Task } from '@/types/api'
+import type {
+  ConceptReviewItem,
+  ConceptReviewReason,
+  Dashboard,
+  VocabCard,
+} from '@/types/api'
 
 use([RadarChart, CanvasRenderer])
 
@@ -20,20 +24,74 @@ const router = useRouter()
 const dashboard = ref<Dashboard | null>(null)
 const loading = ref(true)
 const error = ref('')
-const completing = ref<number | null>(null)
 
 const skills = computed(() => dashboard.value?.skills ?? [])
-const nextTask = computed(() => dashboard.value?.nextTask ?? null)
 const stats = computed(() => dashboard.value?.stats)
+const dailyReview = computed(() => dashboard.value?.dailyReview)
+const concepts = computed(() => dailyReview.value?.concepts ?? [])
+const vocab = computed(() => dailyReview.value?.vocab)
+const nextConcept = computed(() => concepts.value[0] ?? null)
+const vocabPending = computed(
+  () => (vocab.value?.dueCount ?? 0) + (vocab.value?.upcomingCount ?? 0),
+)
+const totalPending = computed(
+  () => (dailyReview.value?.conceptTotal ?? 0) + vocabPending.value,
+)
+const hasReview = computed(() => {
+  const review = dailyReview.value
+  if (!review) return false
+  return (
+    review.conceptTotal > 0 ||
+    review.vocab.dueCount > 0 ||
+    review.vocab.upcomingCount > 0 ||
+    review.vocab.cards.length > 0
+  )
+})
+const focusReasonText = computed(() => {
+  const item = nextConcept.value
+  if (!item) return ''
+  return item.reasons.map((reason) => reasonLabel(reason, item)).join(' · ')
+})
+const dayLabel = computed(() => {
+  const date = dailyReview.value?.date
+  return (date ? dayjs(date) : dayjs()).format('MMM D').toUpperCase()
+})
 const examLabel = computed(() => {
   if (!dashboard.value?.examDate) return '还没有设置考试日期'
   return `${dayjs(dashboard.value.examDate).format('YYYY年M月D日')} · 还有 ${dashboard.value.daysToExam} 天`
 })
-const progress = computed(() => {
-  const s = stats.value
-  if (!s || s.tasksTotal === 0) return 0
-  return Math.round((s.tasksCompleted / s.tasksTotal) * 100)
-})
+
+function reasonLabel(reason: ConceptReviewReason, item?: ConceptReviewItem) {
+  if (reason === 'YESTERDAY') return '昨天学过'
+  if (reason === 'EBBINGHAUS') return '即将遗忘'
+  return item && item.wrongCount > 0 ? `习题曾错 ${item.wrongCount} 题` : '习题曾错'
+}
+
+function reasonClass(reason: ConceptReviewReason) {
+  if (reason === 'YESTERDAY') return 'green'
+  if (reason === 'EBBINGHAUS') return 'amber'
+  return 'blue'
+}
+
+function fmtDate(value?: string | null) {
+  return value ? dayjs(value).format('MM/DD') : ''
+}
+
+function vocabDueLabel(card: VocabCard) {
+  return dayjs(card.nextReviewAt).valueOf() <= Date.now() ? '已到期' : '即将遗忘'
+}
+
+function openConcept(item: ConceptReviewItem) {
+  router.push({ name: 'concept-study', params: { id: item.nodeId } })
+}
+
+function openConceptPractice(item: ConceptReviewItem) {
+  router.push({ name: 'concept-practice', params: { id: item.nodeId } })
+}
+
+function openReview() {
+  router.push('/review')
+}
 
 const { current: themeId } = useTheme()
 
@@ -77,20 +135,6 @@ const skillOption = computed<EChartsOption>(() => {
   }
 })
 
-function iconFor(task: Task) {
-  if (task.type === 'REVIEW') return Collection
-  if (task.type === 'GRAMMAR') return Trophy
-  if (task.type === 'READING') return Reading
-  return EditPen
-}
-
-function actionLabel(task: Task) {
-  if (task.type === 'REVIEW') return '去复习'
-  if (task.type === 'GRAMMAR') return '继续闯关'
-  if (task.type === 'READING') return '去阅读'
-  return '开始'
-}
-
 async function load() {
   loading.value = true
   error.value = ''
@@ -100,46 +144,6 @@ async function load() {
     error.value = errorMessage(err, '加载看板失败')
   } finally {
     loading.value = false
-  }
-}
-
-async function openTask(task: Task) {
-  if (task.type === 'REVIEW') {
-    await router.push('/review')
-    return
-  }
-  if (task.type === 'READING' && task.refId) {
-    await router.push(`/reading/${task.refId}`)
-    return
-  }
-  if (task.type === 'GRAMMAR' && task.refId) {
-    try {
-      const path = await grammarApi.path()
-      const topic = path.worlds.flatMap((world) => world.topics).find((item) => item.id === task.refId)
-      if (topic) {
-        await router.push(`/grammar/${topic.slug}`)
-        return
-      }
-    } catch {
-      // Fall through to the grammar map.
-    }
-    await router.push('/grammar')
-    return
-  }
-  await router.push('/grammar')
-}
-
-async function completeTask(task: Task) {
-  if (task.status === 'DONE') return
-  completing.value = task.id
-  try {
-    await planApi.completeTask(task.id)
-    ElMessage.success('任务完成')
-    await load()
-  } catch (err) {
-    ElMessage.error(errorMessage(err, '标记完成失败'))
-  } finally {
-    completing.value = null
   }
 }
 
@@ -158,25 +162,34 @@ onMounted(load)
       <el-button @click="load">重试</el-button>
     </div>
 
-    <template v-else-if="dashboard">
+    <template v-else-if="dashboard && dailyReview">
       <header class="hero">
         <div>
-          <p class="eyebrow">TODAY · {{ dayjs().format('MMM D').toUpperCase() }}</p>
+          <p class="eyebrow">TODAY · {{ dayLabel }}</p>
           <h1 class="hero-title">{{ dashboard.greeting }}</h1>
           <p class="hero-sub">
-            今天先从最重要的一件事开始。目标 IELTS {{ dashboard.targetBand?.toFixed(1) ?? '—' }}，
+            今天先回顾快忘掉的内容。目标 IELTS {{ dashboard.targetBand?.toFixed(1) ?? '—' }}，
             {{ examLabel }}。
           </p>
         </div>
         <div class="hero-side">
           <div class="day-progress">
             <div class="day-progress-head">
-              <span>今日任务</span>
-              <strong>{{ stats?.tasksCompleted }}/{{ stats?.tasksTotal }}</strong>
+              <span>今日回顾</span>
+              <strong>{{ totalPending }} 项</strong>
             </div>
-            <el-progress :percentage="progress" :show-text="false" :stroke-width="7" />
+            <div class="review-summary-grid">
+              <div>
+                <span>待回顾概念</span>
+                <strong>{{ dailyReview.conceptTotal }}</strong>
+              </div>
+              <div>
+                <span>待复习单词</span>
+                <strong>{{ vocabPending }}</strong>
+              </div>
+            </div>
             <span class="day-progress-note">
-              {{ progress === 100 ? '今天的闭环已经完成。' : '完成 2-3 个短任务，比一次学很久更稳。' }}
+              今日已回顾 {{ dailyReview.conceptsReviewedToday }} 个概念；打开讲义会自动推进下次回顾时间。
             </span>
           </div>
         </div>
@@ -196,15 +209,15 @@ onMounted(load)
           <span class="stat-icon">↗</span>
         </article>
         <article class="stat-card">
-          <span class="stat-label">到期词汇</span>
+          <span class="stat-label">待复习词汇</span>
           <strong>{{ stats?.dueVocab }}<small>个</small></strong>
-          <p>先清到期队列</p>
+          <p>24 小时内另有 {{ vocab?.upcomingCount ?? 0 }} 个即将遗忘</p>
           <span class="stat-icon">Aa</span>
         </article>
         <article class="stat-card">
-          <span class="stat-label">语法掌握</span>
-          <strong>{{ stats?.grammarMastery }}<small>%</small></strong>
-          <p>来自最近练习与复习</p>
+          <span class="stat-label">待回顾概念</span>
+          <strong>{{ dailyReview.conceptTotal }}<small>个</small></strong>
+          <p>昨天学过 · 曲线到期 · 习题曾错</p>
           <span class="stat-icon">✦</span>
         </article>
       </section>
@@ -213,73 +226,159 @@ onMounted(load)
         <section class="card today-card">
           <div class="section-head">
             <div>
-              <p class="eyebrow">DAILY LOOP</p>
-              <h2 class="section-title">今天学什么</h2>
+              <p class="eyebrow">DAILY REVIEW</p>
+              <h2 class="section-title">今天回顾什么</h2>
             </div>
-            <router-link to="/plan" class="text-link">查看周计划 →</router-link>
+            <router-link to="/concepts" class="text-link">概念知识 →</router-link>
           </div>
 
-          <div v-if="dashboard.todayTasks.length === 0" class="empty">
+          <div v-if="!hasReview" class="empty">
             <span class="empty-icon">✓</span>
-            <strong>今天的计划还在生成</strong>
-            <p class="small">完成 onboarding 或稍后刷新页面。</p>
+            <strong>今天没有需要回顾的内容</strong>
+            <p class="small">
+              学过讲义、做过概念练习或加入生词后，这里会按艾宾浩斯曲线推送回顾。
+            </p>
+            <el-button @click="router.push('/concepts')">去概念知识</el-button>
           </div>
 
-          <div v-else class="task-list">
-            <article
-              v-for="(task, index) in dashboard.todayTasks"
-              :key="task.id"
-              class="task-row"
-              :class="{ done: task.status === 'DONE' }"
-            >
-              <div class="task-index">{{ String(index + 1).padStart(2, '0') }}</div>
-              <div class="task-icon" :class="task.type.toLowerCase()">
-                <el-icon><component :is="iconFor(task)" /></el-icon>
+          <template v-else>
+            <div v-if="concepts.length" class="review-section">
+              <div class="review-section-head">
+                <h3>概念知识回顾</h3>
+                <span>
+                  {{ dailyReview.conceptTotal }} 个知识点
+                  <template v-if="dailyReview.conceptTotal > concepts.length">
+                    · 展示前 {{ concepts.length }} 个
+                  </template>
+                </span>
               </div>
-              <div class="task-main">
-                <div class="task-title-line">
-                  <h3>{{ task.title }}</h3>
-                  <span class="task-minutes">{{ task.estimatedMinutes }} min</span>
+              <div class="review-list">
+                <article v-for="(item, index) in concepts" :key="item.nodeId" class="review-row">
+                  <div class="review-index">{{ String(index + 1).padStart(2, '0') }}</div>
+                  <div class="task-icon concept">
+                    <el-icon><Reading /></el-icon>
+                  </div>
+                  <div class="review-main">
+                    <div class="review-title-line">
+                      <h3>{{ item.name }}</h3>
+                      <div class="review-reasons">
+                        <span
+                          v-for="reason in item.reasons"
+                          :key="reason"
+                          class="pill"
+                          :class="reasonClass(reason)"
+                        >
+                          {{ reasonLabel(reason, item) }}
+                        </span>
+                      </div>
+                    </div>
+                    <p class="review-summary">
+                      {{ item.summary || '回顾讲义里的关键规则和易错点。' }}
+                    </p>
+                    <div class="review-meta">
+                      <template v-if="item.lastStudiedOn">
+                        <span>上次学习 {{ fmtDate(item.lastStudiedOn) }}</span>
+                        <span class="meta-dot">·</span>
+                      </template>
+                      <template v-if="item.nextReviewOn">
+                        <span>下次回顾 {{ fmtDate(item.nextReviewOn) }}</span>
+                      </template>
+                      <template v-if="item.wrongSubPoints.length">
+                        <span class="meta-dot">·</span>
+                        <span>易错点：{{ item.wrongSubPoints.join('、') }}</span>
+                      </template>
+                    </div>
+                  </div>
+                  <div class="review-actions">
+                    <el-button size="small" plain @click="openConceptPractice(item)">
+                      要点练习
+                    </el-button>
+                    <el-button size="small" type="primary" @click="openConcept(item)">
+                      回顾讲义
+                    </el-button>
+                  </div>
+                </article>
+              </div>
+            </div>
+
+            <div class="vocab-review-section">
+              <div class="review-section-head">
+                <div class="vocab-title">
+                  <h3>生词本 · 即将遗忘</h3>
+                  <span>
+                    到期 {{ vocab?.dueCount ?? 0 }} · 24 小时内 {{ vocab?.upcomingCount ?? 0 }}
+                  </span>
                 </div>
-                <p>{{ task.description }}</p>
+                <el-button
+                  v-if="vocabPending > 0 || (vocab?.cards.length ?? 0) > 0"
+                  size="small"
+                  type="primary"
+                  plain
+                  @click="openReview"
+                >
+                  去复习
+                </el-button>
               </div>
-              <div class="task-actions">
-                <span v-if="task.status === 'DONE'" class="done-label">已完成</span>
-                <template v-else>
-                  <el-button size="small" plain @click="completeTask(task)" :loading="completing === task.id">
-                    完成
-                  </el-button>
-                  <el-button size="small" type="primary" @click="openTask(task)">
-                    {{ actionLabel(task) }}
-                  </el-button>
-                </template>
+              <div v-if="vocab && vocab.cards.length" class="vocab-preview">
+                <button
+                  v-for="card in vocab.cards"
+                  :key="card.userVocabId"
+                  type="button"
+                  class="vocab-chip"
+                  @click="openReview"
+                >
+                  <div class="vocab-chip-head">
+                    <strong>{{ card.lemma }}</strong>
+                    <span
+                      class="vocab-due"
+                      :class="{ overdue: vocabDueLabel(card) === '已到期' }"
+                    >
+                      {{ vocabDueLabel(card) }}
+                    </span>
+                  </div>
+                  <p>{{ card.definitionZh || card.definitionEn || '暂无释义' }}</p>
+                </button>
               </div>
-            </article>
-          </div>
+              <p v-else class="vocab-empty">生词本暂时没有到期或即将遗忘的单词。</p>
+            </div>
+          </template>
         </section>
 
         <aside class="side-column">
           <section class="focus-card">
-            <p class="focus-kicker">NEXT BEST ACTION</p>
-            <template v-if="nextTask">
-              <span class="focus-type">{{ nextTask.type }}</span>
-              <h2>{{ nextTask.title }}</h2>
-              <p>{{ nextTask.description }}</p>
+            <p class="focus-kicker">NEXT BEST REVIEW</p>
+            <template v-if="nextConcept">
+              <span class="focus-type">概念回顾</span>
+              <h2>{{ nextConcept.name }}</h2>
+              <p>{{ nextConcept.summary || '打开讲义，把昨天学过或即将遗忘的要点再看一遍。' }}</p>
               <div class="focus-meta">
-                <span>{{ nextTask.estimatedMinutes }} 分钟</span>
-                <span class="dot" />
-                <span>{{ dashboard.cefrLevel }} 起点</span>
+                <span>{{ focusReasonText }}</span>
               </div>
-              <el-button type="primary" size="large" round @click="openTask(nextTask)">
-                {{ actionLabel(nextTask) }}
+              <el-button type="primary" size="large" round @click="openConcept(nextConcept)">
+                回顾讲义
+              </el-button>
+            </template>
+            <template v-else-if="vocabPending > 0">
+              <span class="focus-type">词汇复习</span>
+              <h2>复习 {{ vocabPending }} 个即将遗忘的单词</h2>
+              <p>
+                按艾宾浩斯间隔把到期未复习和 24 小时内即将遗忘的词推给你，先回忆再看答案。
+              </p>
+              <div class="focus-meta">
+                <span>到期 {{ vocab?.dueCount ?? 0 }}</span>
+                <span class="dot" />
+                <span>24 小时内 {{ vocab?.upcomingCount ?? 0 }}</span>
+              </div>
+              <el-button type="primary" size="large" round @click="openReview">
+                去复习
               </el-button>
             </template>
             <template v-else>
               <span class="focus-type">ALL CLEAR</span>
-              <h2>今天的闭环完成了。</h2>
-              <p>可以去阅读实验室挑一篇技术文章，或者提前复习明天的词。</p>
-              <el-button type="primary" size="large" round @click="router.push('/reading')">
-                去阅读
+              <h2>今天没有待回顾内容。</h2>
+              <p>可以去概念知识读一篇新讲义，或者去生词本积累一些新词。</p>
+              <el-button type="primary" size="large" round @click="router.push('/concepts')">
+                去概念知识
               </el-button>
             </template>
           </section>
@@ -309,12 +408,14 @@ onMounted(load)
       <section class="bottom-strip">
         <div class="bottom-copy">
           <p class="eyebrow">A SMALL RULE</p>
-          <h2>不要等到“准备好”再开口。先完成一个 15 分钟的节点。</h2>
+          <h2>先让快忘掉的回来，再继续学新的。</h2>
         </div>
         <div class="bottom-links">
-          <router-link to="/grammar" class="quick-link">语法地图 <span>→</span></router-link>
-          <router-link to="/reading" class="quick-link">阅读实验室 <span>→</span></router-link>
-          <router-link to="/review" class="quick-link">复习 {{ stats?.dueVocab }} 个词 <span>→</span></router-link>
+          <router-link to="/concepts" class="quick-link">概念知识 <span>→</span></router-link>
+          <router-link to="/vocabulary" class="quick-link">生词本 <span>→</span></router-link>
+          <router-link to="/review" class="quick-link">
+            复习 {{ vocabPending }} 个词 <span>→</span>
+          </router-link>
         </div>
       </section>
     </template>
@@ -364,7 +465,6 @@ onMounted(load)
 .day-progress-head {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 9px;
   color: var(--muted);
   font-size: 11px;
 }
@@ -373,6 +473,36 @@ onMounted(load)
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.review-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.review-summary-grid > div {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.review-summary-grid span {
+  display: block;
+  color: var(--faint);
+  font-size: 9px;
+}
+
+.review-summary-grid strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--green);
+  font-family: var(--font-reading);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
 }
 
 .day-progress-note {
@@ -458,28 +588,50 @@ onMounted(load)
   font-weight: 700;
 }
 
-.task-list {
+.review-section {
+  margin-top: 4px;
+}
+
+.review-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0 8px;
+  border-top: 1px solid var(--line);
+}
+
+.review-section-head h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.review-section-head > span,
+.vocab-title > span {
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.review-list {
   display: grid;
 }
 
-.task-row {
+.review-row {
   display: grid;
   grid-template-columns: 26px 40px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: start;
-  padding: 17px 0;
+  padding: 16px 0;
   border-top: 1px solid var(--line);
 }
 
-.task-row:first-child {
+.review-row:first-child {
   border-top: 0;
 }
 
-.task-row.done {
-  opacity: 0.55;
-}
-
-.task-index {
+.review-index {
   padding-top: 12px;
   color: var(--faint);
   font-family: var(--font-mono);
@@ -498,44 +650,40 @@ onMounted(load)
   font-size: 17px;
 }
 
-.task-icon.review {
-  background: var(--blue-soft);
-  color: var(--blue);
-}
-
-.task-icon.grammar {
-  background: var(--amber-soft);
-  color: var(--amber);
-}
-
-.task-icon.reading {
+.task-icon.concept {
   background: var(--green-soft);
   color: var(--green);
 }
 
-.task-title-line {
+.review-title-line {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.task-title-line h3 {
+.review-title-line h3 {
+  margin: 0;
   color: var(--ink);
   font-size: 14px;
   font-weight: 600;
 }
 
-.task-minutes {
-  flex: 0 0 auto;
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: 9px;
+.review-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.task-main p {
+.review-reasons .pill {
+  min-height: 22px;
+  padding: 2px 8px;
+  font-size: 10px;
+}
+
+.review-summary {
   display: -webkit-box;
-  margin-top: 4px;
+  margin-top: 5px;
   overflow: hidden;
   color: var(--muted);
   font-size: 11px;
@@ -544,17 +692,108 @@ onMounted(load)
   -webkit-line-clamp: 2;
 }
 
-.task-actions {
+.review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.meta-dot {
+  color: var(--line-strong);
+}
+
+.review-actions {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-top: 4px;
+  padding-top: 3px;
 }
 
-.done-label {
-  color: var(--green-2);
-  font-size: 10px;
+.vocab-review-section {
+  margin-top: 20px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.vocab-review-section .review-section-head {
+  border-top: 0;
+  padding-top: 8px;
+}
+
+.vocab-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vocab-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.vocab-chip {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: 150ms ease;
+}
+
+.vocab-chip:hover {
+  border-color: var(--green-2);
+  background: var(--surface);
+}
+
+.vocab-chip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vocab-chip-head strong {
+  color: var(--ink);
+  font-family: var(--font-reading);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.vocab-due {
+  color: var(--amber-text);
+  font-size: 9px;
   font-weight: 700;
+  white-space: nowrap;
+}
+
+.vocab-due.overdue {
+  color: var(--rose);
+}
+
+.vocab-chip p {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.vocab-empty {
+  margin-top: 10px;
+  color: var(--faint);
+  font-size: 11px;
 }
 
 .side-column {
@@ -611,6 +850,7 @@ onMounted(load)
 .focus-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 15px 0 20px;
   color: rgb(238 245 239 / 45%);
@@ -762,15 +1002,15 @@ onMounted(load)
     grid-template-columns: 1fr;
   }
 
-  .task-row {
+  .review-row {
     grid-template-columns: 34px minmax(0, 1fr);
   }
 
-  .task-index {
+  .review-index {
     display: none;
   }
 
-  .task-actions {
+  .review-actions {
     grid-column: 2;
     padding-top: 0;
   }

@@ -57,13 +57,16 @@ public class ExamExcelImportService {
 
     static final List<String> QUESTION_HEADERS = List.of(
             "题号", "题型", "题干", "选项A", "选项B", "选项C", "选项D",
-            "答案", "解析", "分值", "材料");
+            "答案", "解析", "分值", "材料", "词框");
     static final List<String> SUB_HEADERS = List.of(
             "大题号", "小题序号", "小题干", "选项A", "选项B", "选项C", "选项D",
-            "答案", "解析", "分值");
+            "答案", "解析", "分值", "作答方式");
 
     private static final List<String> TYPE_CODES = List.of(
-            "MCQ", "TRUE_FALSE", "FILL_BLANK", "WRITING", "CLOZE", "READING");
+            "MCQ", "TRUE_FALSE", "FILL_BLANK", "WRITING",
+            "CLOZE", "READING", "DIALOGUE", "WORD_FORM");
+    private static final List<String> ANSWER_MODES = List.of(
+            "CHOICE", "BANK_CHOICE", "FILL", "OPEN");
     private static final String[] OPTION_LETTERS = {"A", "B", "C", "D"};
     private static final BigDecimal MIN_SCORE = new BigDecimal("0.5");
     private static final BigDecimal MAX_SCORE = new BigDecimal("100");
@@ -96,12 +99,13 @@ public class ExamExcelImportService {
 
             Sheet questions = workbook.createSheet(SHEET_QUESTIONS);
             writeDataSheet(questions, QUESTION_HEADERS, headerStyle,
-                    new int[]{12, 16, 46, 22, 22, 22, 22, 20, 36, 10, 48});
+                    new int[]{12, 16, 46, 22, 22, 22, 22, 20, 36, 10, 48, 40});
             addTypeValidation(questions);
 
             Sheet subs = workbook.createSheet(SHEET_SUBS);
             writeDataSheet(subs, SUB_HEADERS, headerStyle,
-                    new int[]{12, 12, 40, 20, 20, 20, 20, 20, 30, 10});
+                    new int[]{12, 12, 40, 20, 20, 20, 20, 20, 30, 10, 14});
+            addModeValidation(subs);
 
             buildGuideSheet(workbook, wrapStyle, titleStyle, sectionStyle);
             workbook.write(out);
@@ -180,7 +184,7 @@ public class ExamExcelImportService {
             return new ParseResult(null, safety.list());
         }
         return new ParseResult(new ExamApiDtos.ImportDraft(
-                "excel", "excel-template", "excel-v1", 0, 1, drafts), List.of());
+                "excel", "excel-template", "excel-v2", 0, 1, drafts), List.of());
     }
 
     // ---- header validation -------------------------------------------------
@@ -265,6 +269,7 @@ public class ExamExcelImportService {
         q.material = cellText(row, 10, formatter, evaluator);
         String answerRaw = cellText(row, 7, formatter, evaluator);
         String scoreRaw = cellText(row, 9, formatter, evaluator);
+        String bankRaw = cellText(row, 11, formatter, evaluator);
         if (q.type == null) {
             return q;
         }
@@ -281,10 +286,10 @@ public class ExamExcelImportService {
                         "复合题的答案请填写在「" + SHEET_SUBS + "」工作表中");
             }
             if (q.material.isEmpty()) {
-                String label = "CLOZE".equals(q.type) ? "完形填空" : "阅读理解";
                 errors.add(SHEET_QUESTIONS, rowNum, "K",
-                        label + "缺少共享材料（短文/文章原文）");
+                        typeLabel(q.type) + "缺少共享材料（短文/文章/对话原文）");
             }
+            q.wordBank = parseWordBank(bankRaw, q.type, rowNum, errors);
             q.answer = "";
             q.options = List.of();
             return q;
@@ -295,7 +300,11 @@ public class ExamExcelImportService {
         q.options = List.of();
         if (!q.material.isEmpty()) {
             errors.add(SHEET_QUESTIONS, rowNum, "K",
-                    "仅完形填空、阅读理解可以填写材料，请清空该单元格");
+                    "仅完形填空、阅读理解、补全对话、方框选词可以填写材料，请清空该单元格");
+        }
+        if (!bankRaw.isEmpty()) {
+            errors.add(SHEET_QUESTIONS, rowNum, "L",
+                    "仅补全对话、方框选词可以填写词框，请清空该单元格");
         }
         switch (q.type) {
             case "MCQ" -> {
@@ -363,14 +372,76 @@ public class ExamExcelImportService {
             case "写作题", "写作", "书面表达" -> "WRITING";
             case "完形填空", "完形" -> "CLOZE";
             case "阅读理解", "阅读" -> "READING";
+            case "补全对话", "对话补全", "情景对话", "对话" -> "DIALOGUE";
+            case "方框选词", "选词填空", "适当形式填空", "单词适当形式填空",
+                 "用所给词的适当形式填空", "词形变化" -> "WORD_FORM";
             default -> raw;
         };
         String normalized = ExamQuestionContent.normaliseType(alias);
         if (normalized == null) {
             errors.add(SHEET_QUESTIONS, rowNum, "B",
-                    "题型无效，可选：MCQ / TRUE_FALSE / FILL_BLANK / WRITING / CLOZE / READING（或对应中文名）");
+                    "题型无效，可选：MCQ / TRUE_FALSE / FILL_BLANK / WRITING / CLOZE / READING / DIALOGUE / WORD_FORM（或对应中文名）");
         }
         return normalized;
+    }
+
+    /** Splits the shared sentence/word box cell into entries. */
+    private List<String> parseWordBank(String raw, String type, int rowNum, Errors errors) {
+        if (raw.isEmpty()) {
+            if ("WORD_FORM".equals(type)) {
+                errors.add(SHEET_QUESTIONS, rowNum, "L",
+                        "方框选词题缺少方框中的单词（用换行、逗号或顿号分隔）");
+            }
+            return List.of();
+        }
+        if (!"DIALOGUE".equals(type) && !"WORD_FORM".equals(type)) {
+            errors.add(SHEET_QUESTIONS, rowNum, "L",
+                    "仅补全对话、方框选词可以填写词框，请清空该单元格");
+            return List.of();
+        }
+        String[] parts = "WORD_FORM".equals(type)
+                ? raw.split("[\\r\\n,，、;；|｜]+")
+                : raw.split("[\\r\\n]+|[|｜]");
+        List<String> entries = new ArrayList<>();
+        for (String part : parts) {
+            String entry = part.strip();
+            if ("DIALOGUE".equals(type)) {
+                entry = entry.replaceFirst("^\\s*[A-Za-z]\\s*[.、．:：)）]\\s*", "").strip();
+            }
+            if (!entry.isEmpty()) {
+                entries.add(entry);
+            }
+        }
+        if (entries.isEmpty()) {
+            errors.add(SHEET_QUESTIONS, rowNum, "L", "词框内容无效，请填写句子或单词");
+        }
+        return entries;
+    }
+
+    private static String parseAnswerMode(String raw) {
+        String key = raw.strip().toUpperCase(Locale.ROOT);
+        String alias = switch (key) {
+            case "选择", "选择型", "选择题", "选项" -> "CHOICE";
+            case "框选", "词框选择", "句框选择", "从词框选择", "共享选项" -> "BANK_CHOICE";
+            case "填空", "填空型", "填空题" -> "FILL";
+            case "开放", "开放题", "开放回答", "问答", "简答", "完整句子", "写句子" -> "OPEN";
+            default -> key;
+        };
+        return ExamAnswerMode.normalise(alias);
+    }
+
+    private static String typeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "CLOZE" -> "完形填空";
+            case "READING" -> "阅读理解";
+            case "DIALOGUE" -> "补全对话";
+            case "WORD_FORM" -> "方框选词";
+            case "MCQ" -> "选择题";
+            case "TRUE_FALSE" -> "判断题";
+            case "FILL_BLANK" -> "填空题";
+            case "WRITING" -> "写作题";
+            default -> type == null ? "" : type;
+        };
     }
 
     private String resolveChoiceAnswer(String raw, List<String> slots, String sheet, int rowNum,
@@ -467,41 +538,140 @@ public class ExamExcelImportService {
         for (int i = 0; i < 4; i++) {
             slots.add(cellText(row, 3 + i, formatter, evaluator));
         }
-        List<String> filled = slots.stream().filter(value -> !value.isEmpty()).toList();
-        int count = filled.size();
-        sub.options = filled;
-        if (count == 1) {
-            int blankIndex = firstBlank(slots);
-            int columnIndex = blankIndex >= 0 ? 3 + blankIndex : 6;
-            errors.add(SHEET_SUBS, rowNum, columnName(columnIndex),
-                    "选择题型小题至少需要填写 2 个选项");
-        }
+        int firstOption = firstNonBlank(slots);
+        int optionCount = (int) slots.stream().filter(value -> !value.isEmpty()).count();
+        sub.options = slots.stream().filter(value -> !value.isEmpty()).toList();
 
-        String answerRaw = cellText(row, 7, formatter, evaluator);
-        if (answerRaw.isEmpty()) {
-            errors.add(SHEET_SUBS, rowNum, "H", "小题缺少答案");
-        } else if (count == 0) {
-            sub.answer = answerRaw;
-        } else {
-            sub.answer = resolveChoiceAnswer(answerRaw, slots, SHEET_SUBS, rowNum, "H",
-                    errors, "小题");
-        }
-        sub.explanation = cellText(row, 8, formatter, evaluator);
-        sub.score = parseScore(cellText(row, 9, formatter, evaluator), SHEET_SUBS, rowNum, "J",
-                true, errors);
-
+        QuestionRow parent = null;
         if (!sub.parentId.isEmpty()) {
-            QuestionRow parent = byId.get(sub.parentId);
+            parent = byId.get(sub.parentId);
             if (parent == null) {
                 errors.add(SHEET_SUBS, rowNum, "A",
                         "大题号「" + sub.parentId + "」在「" + SHEET_QUESTIONS + "」工作表中不存在");
             } else if (parent.type != null && !QuestionType.isComposite(parent.type)) {
                 errors.add(SHEET_SUBS, rowNum, "A",
-                        "大题号「" + sub.parentId + "」的题型不是完形填空或阅读理解，不能填写小题");
-            } else if (parent.type != null) {
-                parent.subs.add(sub);
+                        "大题号「" + sub.parentId + "」的题型不是完形填空、阅读理解、补全对话或方框选词，不能填写小题");
             }
         }
+        String parentType = parent != null ? parent.type : null;
+        boolean compositeParent = parentType != null && QuestionType.isComposite(parentType);
+        List<String> bank = compositeParent ? parent.wordBank : List.of();
+
+        String modeRaw = cellText(row, 10, formatter, evaluator);
+        String explicitMode = null;
+        boolean modeInvalid = false;
+        if (!modeRaw.isEmpty()) {
+            explicitMode = parseAnswerMode(modeRaw);
+            if (explicitMode == null) {
+                modeInvalid = true;
+                errors.add(SHEET_SUBS, rowNum, "K",
+                        "作答方式无效，可选：CHOICE / BANK_CHOICE / FILL / OPEN（或中文名：选择 / 框选 / 填空 / 开放）");
+            } else if (compositeParent && !ExamAnswerMode.allowed(parentType).contains(explicitMode)) {
+                modeInvalid = true;
+                String allowed = ExamAnswerMode.allowed(parentType).stream().sorted()
+                        .reduce((left, right) -> left + " / " + right).orElse("");
+                errors.add(SHEET_SUBS, rowNum, "K",
+                        typeLabel(parentType) + "不支持作答方式 " + explicitMode
+                                + "，该题型可选：" + allowed);
+            }
+        }
+        String mode = explicitMode;
+        if (mode == null && !modeInvalid) {
+            mode = compositeParent
+                    ? ExamAnswerMode.effective(parentType, null, sub.options, bank)
+                    : (optionCount > 0 ? "CHOICE" : "FILL");
+        }
+        if (mode != null && !modeInvalid) {
+            switch (mode) {
+                case "CHOICE" -> {
+                    if (optionCount < 2) {
+                        int columnIndex = optionCount == 1 && firstBlank(slots) >= 0
+                                ? 3 + firstBlank(slots)
+                                : (firstOption >= 0 ? 3 + firstOption : 3);
+                        errors.add(SHEET_SUBS, rowNum, columnName(columnIndex),
+                                "选择题型小题至少需要填写 2 个选项");
+                    }
+                }
+                case "BANK_CHOICE" -> {
+                    if (optionCount > 0) {
+                        errors.add(SHEET_SUBS, rowNum, columnName(3 + firstOption),
+                                "使用共享词框（BANK_CHOICE）时小题选项列请留空");
+                    }
+                    if (compositeParent && bank.isEmpty()) {
+                        errors.add(SHEET_SUBS, rowNum, "K",
+                                "使用 BANK_CHOICE 需要先在「" + SHEET_QUESTIONS + "」表的词框中填写共享内容");
+                    }
+                }
+                case "FILL" -> {
+                    if (optionCount > 0) {
+                        errors.add(SHEET_SUBS, rowNum, columnName(3 + firstOption),
+                                optionConflictMessage(parentType));
+                    }
+                }
+                case "OPEN" -> {
+                    if (optionCount > 0) {
+                        errors.add(SHEET_SUBS, rowNum, columnName(3 + firstOption),
+                                "开放回答（OPEN）的小题不需要填写选项，请清空选项列");
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+
+        String answerRaw = cellText(row, 7, formatter, evaluator);
+        if (answerRaw.isEmpty()) {
+            errors.add(SHEET_SUBS, rowNum, "H", "小题缺少答案");
+        } else if (modeInvalid) {
+            sub.answer = answerRaw;
+        } else if ("BANK_CHOICE".equals(mode)) {
+            sub.answer = bank.isEmpty()
+                    ? answerRaw : resolveBankChoiceAnswer(answerRaw, bank, rowNum, errors);
+        } else if ("CHOICE".equals(mode) && optionCount > 0) {
+            sub.answer = resolveChoiceAnswer(answerRaw, slots, SHEET_SUBS, rowNum, "H",
+                    errors, "小题");
+        } else {
+            sub.answer = answerRaw;
+        }
+        sub.answerMode = explicitMode;
+        sub.explanation = cellText(row, 8, formatter, evaluator);
+        sub.score = parseScore(cellText(row, 9, formatter, evaluator), SHEET_SUBS, rowNum, "J",
+                true, errors);
+
+        if (compositeParent) {
+            parent.subs.add(sub);
+        }
+    }
+
+    private String resolveBankChoiceAnswer(String raw, List<String> bank, int rowNum, Errors errors) {
+        String trimmed = raw.strip();
+        if (trimmed.length() == 1) {
+            char ch = Character.toUpperCase(trimmed.charAt(0));
+            if (ch >= 'A' && ch <= 'Z') {
+                int index = ch - 'A';
+                if (index < bank.size()) {
+                    return bank.get(index);
+                }
+            }
+        }
+        for (String item : bank) {
+            if (ExamQuestionContent.sameText(item, trimmed)) {
+                return item;
+            }
+        }
+        errors.add(SHEET_SUBS, rowNum, "H",
+                "答案必须是词框中的一项（可按词框顺序填字母 A、B… 或填写原文）");
+        return "";
+    }
+
+    private static String optionConflictMessage(String parentType) {
+        if ("DIALOGUE".equals(parentType)) {
+            return "补全对话的共享句子请填写在「" + SHEET_QUESTIONS + "」表的词框中，小题选项列请留空";
+        }
+        if ("WORD_FORM".equals(parentType)) {
+            return "方框选词的小题不需要填写选项，词框请填写在「" + SHEET_QUESTIONS + "」表";
+        }
+        return "填空题型小题不需要填写选项，请清空选项列";
     }
 
     private void validateCompositeRows(List<QuestionRow> rows, Errors errors) {
@@ -554,8 +724,10 @@ public class ExamExcelImportService {
                 BigDecimal sum = BigDecimal.ZERO;
                 for (SubRow sub : q.subs) {
                     sum = sum.add(sub.score);
+                    String mode = ExamAnswerMode.effective(
+                            q.type, sub.answerMode, sub.options, q.wordBank);
                     subs.add(new ExamApiDtos.SubQuestion(
-                            sub.stem, sub.options, sub.answer, sub.explanation, sub.score));
+                            sub.stem, sub.options, sub.answer, sub.explanation, sub.score, mode));
                 }
                 subQuestions = subs;
                 score = sum;
@@ -570,7 +742,8 @@ public class ExamExcelImportService {
                     score,
                     List.of(),
                     composite ? q.material : "",
-                    subQuestions));
+                    subQuestions,
+                    composite ? q.wordBank : List.of()));
         }
         return drafts;
     }
@@ -699,8 +872,24 @@ public class ExamExcelImportService {
         validation.setErrorStyle(DataValidation.ErrorStyle.WARNING);
         validation.setShowErrorBox(true);
         validation.setShowPromptBox(true);
-        validation.createPromptBox("题型", "MCQ / TRUE_FALSE / FILL_BLANK / WRITING / CLOZE / READING");
+        validation.createPromptBox("题型", String.join(" / ", TYPE_CODES));
         validation.createErrorBox("题型提示", "建议从下拉列表选择；也支持填写对应中文题型名");
+        sheet.addValidationData(validation);
+    }
+
+    private void addModeValidation(Sheet sheet) {
+        DataValidationHelper helper = sheet.getDataValidationHelper();
+        DataValidationConstraint constraint =
+                helper.createExplicitListConstraint(ANSWER_MODES.toArray(String[]::new));
+        CellRangeAddressList ranges = new CellRangeAddressList(1, MAX_SUB_ROWS, 10, 10);
+        DataValidation validation = helper.createValidation(constraint, ranges);
+        validation.setErrorStyle(DataValidation.ErrorStyle.WARNING);
+        validation.setShowErrorBox(true);
+        validation.setShowPromptBox(true);
+        validation.createPromptBox("作答方式",
+                String.join(" / ", ANSWER_MODES) + "；留空时按题型自动推断");
+        validation.createErrorBox("作答方式提示",
+                "建议从下拉列表选择；也支持填写中文名（选择 / 框选 / 填空 / 开放）");
         sheet.addValidationData(validation);
     }
 
@@ -719,28 +908,33 @@ public class ExamExcelImportService {
         r = guideRow(guide, r, sectionStyle, "一、「题目」工作表", "是否必填", "填写说明");
         r = guideRow(guide, r, wrapStyle, "题号", "必填", "同一工作表内唯一；复合题在「小题」表中通过大题号引用它。");
         r = guideRow(guide, r, wrapStyle, "题型", "必填",
-                "MCQ（单选）、TRUE_FALSE（判断）、FILL_BLANK（填空）、WRITING（写作）、CLOZE（完形填空）、READING（阅读理解）；也支持对应中文名。");
+                "MCQ（单选）、TRUE_FALSE（判断）、FILL_BLANK（填空）、WRITING（写作）、CLOZE（完形填空）、READING（阅读理解）、DIALOGUE（补全对话）、WORD_FORM（方框选词）；也支持对应中文名。");
         r = guideRow(guide, r, wrapStyle, "题干", "必填", "题目正文；复合题填大题说明/提示。");
         r = guideRow(guide, r, wrapStyle, "选项A–选项D", "按题型",
-                "MCQ 必须填满 4 个选项；其他题型留空；完形/阅读的小题选项填在「小题」表。");
+                "MCQ 必须填满 4 个选项；其他题型留空；复合题的小题选项填在「小题」表（补全对话的共享句子填在「词框」列）。");
         r = guideRow(guide, r, wrapStyle, "答案", "按题型",
-                "MCQ 填正确选项字母 A-D 或选项全文；TRUE_FALSE 填 TRUE/FALSE（或正确/错误）；FILL_BLANK 填参考答案（多个可接受答案用 ~ 分隔）；WRITING 填参考范文；复合题留空。");
+                "MCQ 填正确选项字母 A-D 或选项全文；TRUE_FALSE 填 TRUE/FALSE（或正确/错误）；FILL_BLANK 填参考答案（多个可接受答案用 ~ 分隔）；WRITING 填参考范文；复合题留空（小题答案填在「小题」表）。");
         r = guideRow(guide, r, wrapStyle, "解析", "选填", "判分后展示的解析。");
         r = guideRow(guide, r, wrapStyle, "分值", "按题型",
                 "非复合题必填，范围 0.5–100；复合题可留空，保存时按小题分值之和汇总，若填写需与汇总值一致。");
         r = guideRow(guide, r, wrapStyle, "材料", "按题型",
-                "完形填空、阅读理解必填（共享短文/文章原文）；其他题型留空。");
+                "CLOZE、READING、DIALOGUE、WORD_FORM 必填（共享短文/文章原文/带空对话/选词短文）；其他题型留空。");
+        r = guideRow(guide, r, wrapStyle, "词框", "按题型",
+                "仅 DIALOGUE、WORD_FORM 填写，其他题型留空。DIALOGUE 填共用句子：每行一句，或用 | 分隔；不要写 A.、B. 等字母前缀，系统会按顺序自动编号为 A、B、C……。WORD_FORM 填方框中的原形单词：每行一个，或用逗号/顿号/分号分隔。");
         r++;
         r = guideRow(guide, r, sectionStyle, "二、「小题」工作表", "是否必填", "填写说明");
-        r = guideRow(guide, r, wrapStyle, "大题号", "必填", "对应「题目」表的题号，且该题题型必须是 CLOZE 或 READING。");
+        r = guideRow(guide, r, wrapStyle, "大题号", "必填",
+                "对应「题目」表的题号，且该题题型必须是 CLOZE、READING、DIALOGUE 或 WORD_FORM。");
         r = guideRow(guide, r, wrapStyle, "小题序号", "必填", "同一大题内从 1 开始编号，不可重复；决定小题显示顺序。");
-        r = guideRow(guide, r, wrapStyle, "小题干", "必填", "小题题干；完形填空可以只填题号，如 41。");
+        r = guideRow(guide, r, wrapStyle, "小题干", "必填", "小题题干；完形填空可以只填题号，如 41；补全对话可填空号说明，如第 76 空。");
         r = guideRow(guide, r, wrapStyle, "选项A–选项D", "按题型",
-                "选择题型小题填写 2–4 个选项；填空型小题全部留空。");
+                "仅作答方式为 CHOICE 时填写 2–4 个选项；BANK_CHOICE（使用词框）、FILL、OPEN 的小题全部留空。");
         r = guideRow(guide, r, wrapStyle, "答案", "必填",
-                "选择题型填选项字母 A-D 或选项全文；填空型填参考答案，多个用 ~ 分隔。");
+                "CHOICE 填选项字母 A-D 或选项全文；BANK_CHOICE 填词框中的句子/单词，或按词框顺序填字母 A、B、C…（如补全对话答案 A）；FILL 填参考答案，多个可接受答案用 ~ 分隔（如 better~the best）；OPEN 填一句参考答案，AI 按参考答案和材料判分。");
         r = guideRow(guide, r, wrapStyle, "解析", "选填", "该小题解析。");
         r = guideRow(guide, r, wrapStyle, "分值", "必填", "该小题分值，范围 0.5–100；同一大题各小题之和不超过 100。");
+        r = guideRow(guide, r, wrapStyle, "作答方式", "可留空",
+                "CHOICE（用该小题自己的选项）、BANK_CHOICE（从「题目」表词框中选择）、FILL（填单词或短语，本地判分）、OPEN（用完整句子回答，AI 判分）；也支持中文名：选择 / 框选 / 填空 / 开放。留空时自动推断：WORD_FORM 固定为 FILL；DIALOGUE 有词框时自动 BANK_CHOICE，否则 FILL；CLOZE/READING 有选项自动 CHOICE，否则 FILL。READING 的问答题请手动填写 OPEN。");
         r++;
         r = guideRow(guide, r, sectionStyle, "三、填写示例", "示例", "说明");
         r = guideRow(guide, r, wrapStyle, "MCQ", "题干：She ___ to school every day. / 选项A–D：go、goes、went、going / 答案：B",
@@ -748,8 +942,15 @@ public class ExamExcelImportService {
         r = guideRow(guide, r, wrapStyle, "TRUE_FALSE", "题干：He go to school. / 答案：FALSE", "选项列留空。");
         r = guideRow(guide, r, wrapStyle, "FILL_BLANK", "题干：She ___ (go) to school. / 答案：goes", "多个可接受答案用 ~ 分隔。");
         r = guideRow(guide, r, wrapStyle, "WRITING", "题干：Write about your school. / 答案：参考范文……", "答案作为 AI 评分参考范文。");
-        r = guideRow(guide, r, wrapStyle, "CLOZE / READING", "题目表填题号、题型、题干、材料；小题表按大题号填写各小题",
-                "复合题至少需要 1 个小题；空行会被忽略。");
+        r = guideRow(guide, r, wrapStyle, "CLOZE / READING",
+                "题目表：题型、题干、材料；小题表：按大题号填写各小题。READING 的问答题在「作答方式」列填 OPEN，答案填参考句子。",
+                "同一篇 READING 可以混用 CHOICE、FILL、OPEN；复合题至少需要 1 个小题，空行会被忽略。");
+        r = guideRow(guide, r, wrapStyle, "DIALOGUE",
+                "题目表：题型 DIALOGUE、题干、材料（带空对话）、词框（每行一句，如：I'm fine, thanks. / Thank you. / You're welcome.）；小题表：答案填字母 A（对应词框第 1 句）或句子原文，作答方式留空自动 BANK_CHOICE。",
+                "词框按顺序自动标 A、B、C……；系统不保存字母前缀，字母只用于答案定位。");
+        r = guideRow(guide, r, wrapStyle, "WORD_FORM",
+                "题目表：题型 WORD_FORM、题干、材料（短文）、词框（her，eight，meet，China，he 或每行一个）；小题表：只填小题干、答案（变形后的词，如 hers / eighth）和分值，作答方式留空自动 FILL。",
+                "词框填原形词，答案填适当形式；小题不需要也没法填写选项。");
         r++;
         r = guideRow(guide, r, wrapStyle,
                 "上传后若发现错误，会一次性列出所有问题的工作表、行号和列号；修正后重新上传即可。没有错误时直接生成草稿进入审核。",
@@ -836,6 +1037,7 @@ public class ExamExcelImportService {
         String explanation = "";
         BigDecimal score;
         String material = "";
+        List<String> wordBank = List.of();
         final List<SubRow> subs = new ArrayList<>();
 
         QuestionRow(int row) {
@@ -852,6 +1054,7 @@ public class ExamExcelImportService {
         String answer = "";
         String explanation = "";
         BigDecimal score;
+        String answerMode;
 
         SubRow(int row) {
             this.row = row;

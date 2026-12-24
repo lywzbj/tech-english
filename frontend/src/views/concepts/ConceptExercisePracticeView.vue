@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Grid } from '@element-plus/icons-vue'
 import QuestionChoice from '@/components/question/QuestionChoice.vue'
 import QuestionComposite from '@/components/question/QuestionComposite.vue'
+import QuestionFillBlank from '@/components/question/QuestionFillBlank.vue'
 import QuestionOpen from '@/components/question/QuestionOpen.vue'
 import ConceptExerciseResult from '@/components/concept/ConceptExerciseResult.vue'
 import ContentDrawer from '@/components/common/ContentDrawer.vue'
@@ -13,7 +15,9 @@ import { conceptExerciseApi } from '@/api'
 import { errorMessage } from '@/utils/error'
 import { examTypeLabel, isChoiceType, isCompositeType } from '@/utils/exam'
 import type {
+  ConceptExerciseDraftSnapshot,
   ConceptExerciseQuestion,
+  ConceptExerciseSaveDraftRequest,
   ConceptExerciseSetDetail,
   ConceptExerciseSubmitResponse,
 } from '@/types/api'
@@ -50,25 +54,171 @@ const currentQuestion = computed<ConceptExerciseQuestion | null>(
   () => paper.value?.questions[focusIndex.value] ?? null,
 )
 
+/* ---- 未交卷作答快照：本地节流自动保存，离开/隐藏页面时兜底落盘 ---- */
+type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+const saveState = ref<SaveState>('idle')
+const savedAt = ref<string | null>(null)
+const saveLabel = computed(() => {
+  if (saveState.value === 'saving') return '正在保存作答…'
+  if (saveState.value === 'error') return '作答保存失败，请检查网络'
+  if (saveState.value === 'saved') {
+    return savedAt.value ? `已保存 ${dayjs(savedAt.value).format('HH:mm')}` : '作答已保存'
+  }
+  return '未交卷作答会自动保存'
+})
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let saveChain: Promise<void> = Promise.resolve()
+let saveDirty = false
+let restoring = false
+let draftExists = false
+let leavingHandled = false
+let disposed = false
+
+function clearSaveTimer() {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+}
+
+function activeSetId(): number | null {
+  if (!paper.value || result.value) return null
+  return paper.value.id
+}
+
+function captureDraft(): ConceptExerciseSaveDraftRequest | null {
+  if (!paper.value) return null
+  return {
+    answers: paper.value.questions
+      .map((question) => ({
+        index: question.index,
+        answer: (answers[question.index] ?? '').trim(),
+      }))
+      .filter((item) => item.answer.length > 0),
+    lastQuestionIndex: focusIndex.value,
+  }
+}
+
+function scheduleSave() {
+  if (restoring || disposed || activeSetId() == null || submitting.value) return
+  const hasAnswers = answeredCount.value > 0
+  if (!hasAnswers && !draftExists) return
+  saveDirty = true
+  saveState.value = 'saving'
+  clearSaveTimer()
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    void queueDraftSave()
+  }, 600)
+}
+
+function queueDraftSave(): Promise<void> {
+  const currentSetId = activeSetId()
+  if (currentSetId == null || !saveDirty) return saveChain
+  const payload = captureDraft()
+  if (!payload) return saveChain
+  saveDirty = false
+  saveChain = saveChain
+    .catch(() => undefined)
+    .then(async () => {
+      if (result.value || submitting.value || paper.value?.id !== currentSetId) {
+        // 交卷或切换套卷时丢弃这次保存；如果只是交卷中，保留脏标记供失败后重试。
+        if (!result.value && paper.value?.id === currentSetId) saveDirty = true
+        return
+      }
+      try {
+        const response = await conceptExerciseApi.saveDraft(currentSetId, payload)
+        if (!saveDirty) {
+          saveState.value = response.answeredCount > 0 ? 'saved' : 'idle'
+          savedAt.value = response.savedAt ?? null
+          draftExists = response.answeredCount > 0
+        }
+      } catch {
+        if (!result.value && paper.value?.id === currentSetId) {
+          saveDirty = true
+          saveState.value = 'error'
+        }
+      }
+    })
+  return saveChain
+}
+
+async function flushDraftSave(): Promise<boolean> {
+  clearSaveTimer()
+  if (activeSetId() == null) return true
+  if (saveDirty) {
+    await queueDraftSave()
+  } else {
+    await saveChain.catch(() => undefined)
+  }
+  return saveState.value !== 'error'
+}
+
+function sendDraftOnHide() {
+  if (restoring || disposed || submitting.value) return
+  const currentSetId = activeSetId()
+  if (currentSetId == null) return
+  const payload = captureDraft()
+  if (!payload) return
+  if (payload.answers.length === 0 && !draftExists) return
+  if (!saveDirty && saveState.value === 'saved' && payload.answers.length > 0) return
+  conceptExerciseApi.saveDraftKeepalive(currentSetId, payload)
+}
+
+function onPageHide() {
+  sendDraftOnHide()
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden') sendDraftOnHide()
+}
+
+function applyDraft(draft: ConceptExerciseDraftSnapshot | null | undefined) {
+  if (!paper.value || !draft || draft.answers.length === 0) return
+  let applied = 0
+  for (const item of draft.answers) {
+    if (item.index in answers && item.answer) {
+      answers[item.index] = item.answer
+      applied += 1
+    }
+  }
+  if (applied === 0) return
+  const maxIndex = Math.max(0, paper.value.questions.length - 1)
+  focusIndex.value = Math.min(Math.max(draft.lastQuestionIndex ?? 0, 0), maxIndex)
+  draftExists = true
+  saveState.value = 'saved'
+  savedAt.value = draft.updatedAt
+  ElMessage.info('已恢复上次未交卷的作答')
+}
+
 async function load() {
   if (!Number.isFinite(setId.value)) {
     error.value = '练习不存在'
     loading.value = false
     return
   }
+  restoring = true
   loading.value = true
   error.value = ''
   result.value = null
   mapOpen.value = false
   focusIndex.value = 0
+  clearSaveTimer()
+  saveState.value = 'idle'
+  savedAt.value = null
+  saveDirty = false
+  draftExists = false
   try {
     paper.value = await conceptExerciseApi.detail(setId.value)
     resetAnswers()
+    applyDraft(paper.value.draft)
   } catch (err) {
     error.value = errorMessage(err, '加载练习失败')
     paper.value = null
   } finally {
     loading.value = false
+    await nextTick()
+    restoring = false
   }
 }
 
@@ -110,23 +260,29 @@ async function submit() {
     }
   }
   submitting.value = true
+  clearSaveTimer()
   try {
+    // 等正在进行的草稿保存结束，避免它晚于交卷写入而留下过期草稿。
+    await saveChain.catch(() => undefined)
     const body = paper.value.questions.map((question) => ({
       index: question.index,
       answer: (answers[question.index] ?? '').trim(),
     }))
     result.value = await conceptExerciseApi.submit(paper.value.id, body)
+    saveDirty = false
+    draftExists = false
+    saveState.value = 'idle'
+    savedAt.value = null
     mapOpen.value = false
   } catch (err) {
     ElMessage.error(errorMessage(err, '提交失败，请重试'))
   } finally {
     submitting.value = false
+    if (!result.value && saveDirty) scheduleSave()
   }
 }
 
 async function retry() {
-  result.value = null
-  focusIndex.value = 0
   await load()
 }
 
@@ -152,7 +308,34 @@ function answerPlaceholder(type: string): string {
   return '用英语写出你的答案…'
 }
 
-onMounted(load)
+watch(answers, scheduleSave, { deep: true })
+watch(focusIndex, scheduleSave)
+
+onMounted(() => {
+  void load()
+  window.addEventListener('pagehide', onPageHide)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
+
+onBeforeRouteLeave(async () => {
+  if (leavingHandled) return
+  leavingHandled = true
+  if (activeSetId() == null || result.value || submitting.value) return
+  const saved = await flushDraftSave()
+  if (!saved) {
+    ElMessage.warning('作答保存失败，请检查网络后重试')
+  } else if (answeredCount.value > 0) {
+    ElMessage.success('作答已保存，下次可继续')
+  }
+})
+
+onBeforeUnmount(() => {
+  if (!result.value) sendDraftOnHide()
+  disposed = true
+  clearSaveTimer()
+  window.removeEventListener('pagehide', onPageHide)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+})
 </script>
 
 <template>
@@ -179,11 +362,12 @@ onMounted(load)
       <header class="practice-head card">
         <div class="head-copy">
           <div class="practice-tags">
-            <span class="pill green">{{ paper.difficultyLabel }}</span>
+            <span class="pill green">{{ paper.mode === 'MEMORY' ? '要点记忆' : paper.difficultyLabel }}</span>
             <span class="pill amber">{{ paper.totalQuestions }} 题 · {{ paper.maxScore }} 分</span>
           </div>
           <h1>{{ paper.conceptName }}</h1>
-          <p>客观题按标准答案判分，完形/阅读按小题计分；造句/改写由 AI 点评。</p>
+          <p v-if="paper.mode === 'MEMORY'">选择题、填空题按标准答案判分；造句题由 AI 点评。</p>
+          <p v-else>客观题按标准答案判分，完形/阅读按小题计分；造句/改写由 AI 点评。</p>
         </div>
         <div v-if="!result" class="progress-card">
           <span>已答</span>
@@ -203,6 +387,7 @@ onMounted(load)
       <template v-else>
         <div class="focus-bar card">
           <div class="answered-chip">{{ answeredCount }} / {{ paper.totalQuestions }} 已作答</div>
+          <span class="save-state" :class="saveState">{{ saveLabel }}</span>
         </div>
 
         <div v-if="currentQuestion" class="focus-question card answer-reader">
@@ -231,6 +416,18 @@ onMounted(load)
               <span class="pill">{{ examTypeLabel(currentQuestion.type) }}</span>
             </template>
           </QuestionChoice>
+
+          <QuestionFillBlank
+            v-else-if="currentQuestion.type === 'FILL_BLANK'"
+            :index="focusIndex + 1"
+            :prompt="currentQuestion.prompt"
+            v-model="answers[currentQuestion.index]"
+            :maxlength="300"
+          >
+            <template #meta>
+              <span class="pill">{{ examTypeLabel(currentQuestion.type) }}</span>
+            </template>
+          </QuestionFillBlank>
 
           <QuestionOpen
             v-else
@@ -264,7 +461,7 @@ onMounted(load)
         <div class="submit-bar card">
           <div class="submit-copy">
             <strong>{{ answeredCount === paper.totalQuestions ? '可以交卷了' : '还有题目未作答' }}</strong>
-            <span>未作答按错误计分；交卷后可以再练一次同一套题。</span>
+            <span>未作答按错误计分；未交卷作答会自动保存，下次可继续；交卷后可以再练一次同一套题。</span>
             <div class="progress-track">
               <span :style="{ width: `${progressPercent}%` }" />
             </div>
@@ -432,6 +629,19 @@ onMounted(load)
   color: var(--faint);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.save-state {
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.save-state.saved {
+  color: var(--green);
+}
+
+.save-state.error {
+  color: var(--rose);
 }
 
 .focus-nav {

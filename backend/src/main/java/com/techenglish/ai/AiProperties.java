@@ -54,9 +54,11 @@ public class AiProperties {
             Map.entry("note-explain", "v2"),     // 阅读笔记结构化解释(结构/短语/搭配/语法/易错点)
             Map.entry("vocab-judge", "v1"),      // 读后结算:猜词判定
             Map.entry("vocab-scan", "v1"),       // 读后结算:漏网高价值词扫描
-            Map.entry("exam-import", "v3"),      // 试卷 Word 导入:文本抽题
-            Map.entry("exam-grade", "v1"),       // 试卷主观题 AI 评分
-            Map.entry("concept-exercise-gen", "v3"))); // 概念知识习题出题(选择/判断/造句/改写/完形/阅读)
+            Map.entry("exam-import", "v4"),      // 试卷 Word 导入:文本抽题
+            Map.entry("exam-grade", "v2"),       // 试卷主观题/开放小题 AI 评分
+            Map.entry("concept-exercise-gen", "v4"), // 概念知识习题出题(选择/判断/造句/改写/完形/阅读)
+            Map.entry("concept-memory-gen", "v2"),   // PC 概念要点记忆练习(选择/填空/造句)
+            Map.entry("concept-quick-practice-gen", "v2"))); // App 概念随堂速练 Prompt（App 直连模型）
 
     public boolean remote() {
         return !PROVIDER_MOCK.equalsIgnoreCase(provider);

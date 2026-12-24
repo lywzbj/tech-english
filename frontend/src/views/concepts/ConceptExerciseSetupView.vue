@@ -7,41 +7,57 @@ import { ArrowLeft, MagicStick } from '@element-plus/icons-vue'
 import { conceptExerciseApi } from '@/api'
 import { errorMessage } from '@/utils/error'
 import type {
-  ConceptExerciseDifficultyCode,
-  ConceptExerciseLevel,
   ConceptExerciseSetup,
+  ConceptMemoryPracticeConfig,
 } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
 
+const FALLBACK_MEMORY: ConceptMemoryPracticeConfig = {
+  minQuestions: 10,
+  maxQuestions: 30,
+  defaultQuestions: 10,
+  mixes: [],
+}
+
 const nodeId = computed(() => Number(route.params.id))
 const setup = ref<ConceptExerciseSetup | null>(null)
 const loading = ref(true)
 const error = ref('')
-const selected = ref<ConceptExerciseDifficultyCode | null>(null)
 const generating = ref(false)
+const questionCount = ref(FALLBACK_MEMORY.defaultQuestions)
 
-const selectedLevel = computed(
-  () => setup.value?.levels.find((level) => level.code === selected.value) ?? null,
+const memoryConfig = computed(() => setup.value?.memoryPractice ?? FALLBACK_MEMORY)
+const memorySets = computed(
+  () => setup.value?.sets.filter((set) => set.mode === 'MEMORY') ?? [],
+)
+const currentMix = computed(
+  () =>
+    memoryConfig.value.mixes.find((mix) => mix.questionCount === questionCount.value) ?? null,
 )
 
-const hasLegacyAttempts = computed(
-  () => setup.value?.sets.some((set) => set.attemptCount > set.historyCount) ?? false,
-)
+const sliderMarks = computed<Record<number, string>>(() => {
+  const { minQuestions, maxQuestions } = memoryConfig.value
+  const marks: Record<number, string> = {
+    [minQuestions]: String(minQuestions),
+    [maxQuestions]: String(maxQuestions),
+  }
+  for (const step of [15, 20, 25]) {
+    if (step > minQuestions && step < maxQuestions) {
+      marks[step] = String(step)
+    }
+  }
+  return marks
+})
 
 const recommendedLabel = computed(() => {
   if (!setup.value) return ''
   return setup.value.levels.find((level) => level.code === setup.value?.recommendedDifficulty)?.label ?? ''
 })
 
-function levelPills(level: ConceptExerciseLevel): string[] {
-  const pills = [`选择 ${level.mcqCount}`, `判断 ${level.trueFalseCount}`]
-  if (level.produceCount > 0) pills.push(`造句 ${level.produceCount}`)
-  if (level.transformCount > 0) pills.push(`改写 ${level.transformCount}`)
-  pills.push(`完形 ${level.clozeCount} × ${level.clozeBlanks} 空`)
-  pills.push(`阅读 ${level.readingCount} × ${level.readingQuestions} 题`)
-  return pills
+function formatQuestionTooltip(value: number): string {
+  return `${value} 题`
 }
 
 function fmtDate(value: string | null | undefined): string {
@@ -62,9 +78,9 @@ async function load() {
   error.value = ''
   try {
     setup.value = await conceptExerciseApi.setup(nodeId.value)
-    selected.value = setup.value.recommendedDifficulty
+    questionCount.value = setup.value.memoryPractice?.defaultQuestions ?? FALLBACK_MEMORY.defaultQuestions
   } catch (err) {
-    error.value = errorMessage(err, '加载练习难度失败')
+    error.value = errorMessage(err, '加载练习设置失败')
     setup.value = null
   } finally {
     loading.value = false
@@ -72,14 +88,14 @@ async function load() {
 }
 
 async function generate() {
-  if (!setup.value || !selected.value || generating.value) return
+  if (!setup.value || generating.value) return
   if (!setup.value.aiConfigured) {
     ElMessage.warning('当前为演示模式或尚未配置 AI，无法生成练习')
     return
   }
   generating.value = true
   try {
-    const detail = await conceptExerciseApi.generate(nodeId.value, selected.value)
+    const detail = await conceptExerciseApi.generateMemory(nodeId.value, questionCount.value)
     ElMessage.success('练习已生成')
     router.push({ name: 'concept-exercise', params: { setId: detail.id } })
   } catch (err) {
@@ -128,11 +144,11 @@ onMounted(load)
         <p class="eyebrow">PRACTICE</p>
         <h1 class="setup-title">{{ setup.conceptName }}</h1>
         <p class="setup-summary">
-          {{ setup.summary || '这个知识点还没有摘要。选一个难度，AI 会根据讲义内容出题。' }}
+          {{ setup.summary || '这个知识点还没有摘要。AI 会根据讲义要点生成记忆练习。' }}
         </p>
         <div class="setup-meta">
           <span class="pill green">当前等级 {{ setup.cefrLevel }}</span>
-          <span v-if="recommendedLabel" class="pill amber">推荐难度 · {{ recommendedLabel }}</span>
+          <span v-if="recommendedLabel" class="pill amber">难度按当前等级匹配 · {{ recommendedLabel }}</span>
         </div>
       </header>
 
@@ -141,53 +157,59 @@ onMounted(load)
         <span>服务端使用演示模式或尚未配置 AI_API_KEY，配置后即可出题。已生成的练习仍可继续练习。</span>
       </div>
 
-      <section class="level-section">
+      <section class="count-section">
         <div class="section-head">
-          <h2>选择难度</h2>
-          <span>客观题自动判分，造句/改写由 AI 点评</span>
+          <h2>要点记忆练习</h2>
+          <span>选择题为主，搭配填空题和造句题</span>
         </div>
-        <div class="level-grid">
-          <button
-            v-for="level in setup.levels"
-            :key="level.code"
-            type="button"
-            class="level-card"
-            :class="{ selected: selected === level.code }"
-            :disabled="generating"
-            @click="selected = level.code"
-          >
-            <span class="level-top">
-              <strong class="level-label">{{ level.label }}</strong>
-              <span v-if="level.code === setup.recommendedDifficulty" class="pill green">推荐</span>
-            </span>
-            <span class="level-target">{{ level.target }} · {{ level.cefrHint }}</span>
-            <span class="level-count">
-              <strong>{{ level.totalQuestions }}</strong>
+        <div class="count-card card">
+          <div class="count-top">
+            <div class="count-display">
+              <strong>{{ questionCount }}</strong>
               <span>题</span>
-              <em>· {{ level.maxScore }} 分</em>
-            </span>
-            <span class="level-pills">
-              <span v-for="pill in levelPills(level)" :key="pill" class="level-pill">{{ pill }}</span>
-            </span>
-            <span class="level-time">约 {{ level.estimatedMinutes }} 分钟</span>
-          </button>
+            </div>
+            <div class="mix-pills">
+              <span class="mix-pill">
+                选择 <strong>{{ currentMix?.mcqCount ?? 0 }}</strong>
+              </span>
+              <span class="mix-pill">
+                填空 <strong>{{ currentMix?.fillBlankCount ?? 0 }}</strong>
+              </span>
+              <span class="mix-pill">
+                造句 <strong>{{ currentMix?.produceCount ?? 0 }}</strong>
+              </span>
+            </div>
+          </div>
+
+          <el-slider
+            v-model="questionCount"
+            class="count-slider"
+            :min="memoryConfig.minQuestions"
+            :max="memoryConfig.maxQuestions"
+            :step="1"
+            :marks="sliderMarks"
+            :disabled="generating"
+            :format-tooltip="formatQuestionTooltip"
+          />
+
+          <p class="count-note">
+            拖动滑块选择题量：最少 {{ memoryConfig.minQuestions }} 道，一次最多
+            {{ memoryConfig.maxQuestions }} 道。题目会围绕讲义里的关键要点，帮助你读完后记住核心规则和易错点。
+          </p>
         </div>
       </section>
 
       <div class="generate-bar card">
         <div class="generate-copy">
-          <strong v-if="selectedLevel">
-            {{ selectedLevel.label }} · {{ selectedLevel.totalQuestions }} 题 · {{ selectedLevel.maxScore }} 分
-          </strong>
-          <strong v-else>先选择一个难度</strong>
+          <strong>要点记忆 · {{ questionCount }} 题 · {{ questionCount }} 分</strong>
           <span>
-            AI 会基于《{{ setup.conceptName }}》的讲义生成整套新题，通常需要 1–2 分钟。
+            AI 会基于《{{ setup.conceptName }}》的讲义生成新题，通常需要 1–2 分钟。
           </span>
         </div>
         <el-button
           type="primary"
           size="large"
-          :disabled="!selected || !setup.aiConfigured"
+          :disabled="!setup.aiConfigured || generating"
           :loading="generating"
           @click="generate"
         >
@@ -198,7 +220,7 @@ onMounted(load)
 
       <div v-if="generating" class="card generating-card">
         <el-skeleton animated :rows="3" />
-        <p>AI 正在分析讲义并编写题目，通常需要 1–2 分钟，最长等待 5 分钟。请勿关闭页面。</p>
+        <p>AI 正在围绕讲义要点出题，通常需要 1–2 分钟，最长等待 5 分钟。请勿关闭页面。</p>
       </div>
 
       <section v-if="setup.subPoints?.length" class="subpoint-section">
@@ -229,23 +251,23 @@ onMounted(load)
       <section class="history-section">
         <div class="section-head">
           <h2>已生成的练习</h2>
-          <span>{{ setup.sets.length }} 套</span>
+          <span>{{ memorySets.length }} 套</span>
         </div>
 
-        <div v-if="setup.sets.length === 0" class="card empty-history">
-          <strong>还没有生成过练习</strong>
-          <p>选一个难度生成第一套；生成后会保存在这里，下次可以直接重练。</p>
+        <div v-if="memorySets.length === 0" class="card empty-history">
+          <strong>还没有生成过要点练习</strong>
+          <p>选好题量生成第一套；生成后会保存在这里，下次可以直接重练。</p>
         </div>
 
         <div v-else class="history-list">
-          <p v-if="hasLegacyAttempts" class="legacy-note">
-            更早的交卷只保留累计次数与最佳分；逐题回顾从本版本开始保存。
-          </p>
-          <div v-for="set in setup.sets" :key="set.id" class="history-row card">
+          <div v-for="set in memorySets" :key="set.id" class="history-row card">
             <div class="history-main">
-              <span class="pill">{{ set.difficultyLabel }}</span>
+              <span class="pill">要点记忆</span>
               <strong>{{ set.totalQuestions }} 题 · {{ set.maxScore }} 分</strong>
               <span class="history-date">生成于 {{ fmtDate(set.createdAt) }}</span>
+              <span v-if="set.draftAnsweredCount" class="pill amber">
+                未交卷 · 已答 {{ set.draftAnsweredCount }} 题
+              </span>
             </div>
             <div class="history-score">
               <span>最佳 <strong>{{ bestScoreLabel(set.bestScore, set.maxScore) }}</strong></span>
@@ -254,7 +276,9 @@ onMounted(load)
             <el-button v-if="set.historyCount > 0" text @click="openHistory(set.id)">
               做题记录 {{ set.historyCount }}
             </el-button>
-            <el-button @click="openSet(set.id)">继续练习</el-button>
+            <el-button @click="openSet(set.id)">
+              {{ set.draftAnsweredCount ? '继续作答' : '继续练习' }}
+            </el-button>
           </div>
         </div>
       </section>
@@ -354,104 +378,65 @@ onMounted(load)
   font-size: 10px;
 }
 
-.level-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 12px;
+.count-card {
+  padding: 20px 24px 12px;
 }
 
-.level-card {
+.count-top {
   display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 16px 16px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
-}
-
-.level-card:hover:not(:disabled) {
-  border-color: var(--green-2);
-  box-shadow: var(--shadow-sm);
-  transform: translateY(-1px);
-}
-
-.level-card.selected {
-  border-color: var(--green);
-  box-shadow: 0 0 0 2px var(--green-soft);
-}
-
-.level-card:disabled {
-  cursor: wait;
-  opacity: 0.7;
-}
-
-.level-top {
-  display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 8px;
+  gap: 18px;
+  flex-wrap: wrap;
 }
 
-.level-label {
-  font-family: var(--font-reading);
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.level-target {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.level-count {
+.count-display {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  margin-top: 2px;
+  color: var(--faint);
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--faint);
 }
 
-.level-count strong {
+.count-display strong {
   color: var(--green);
   font-family: var(--font-reading);
-  font-size: 30px;
+  font-size: 44px;
   font-weight: 600;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
   line-height: 1;
 }
 
-.level-count em {
-  font-style: normal;
-}
-
-.level-pills {
+.mix-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
+  gap: 6px;
 }
 
-.level-pill {
-  padding: 1px 7px;
-  border-radius: 7px;
+.mix-pill {
+  padding: 4px 10px;
+  border-radius: 9px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
 }
 
-.level-time {
-  margin-top: auto;
-  padding-top: 4px;
+.mix-pill strong {
+  color: var(--green);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.count-slider {
+  margin: 22px 6px 6px;
+}
+
+.count-note {
+  margin-top: 14px;
   color: var(--faint);
   font-size: 10px;
+  line-height: 1.7;
 }
 
 .generate-bar {
@@ -568,12 +553,6 @@ onMounted(load)
 .history-list {
   display: grid;
   gap: 9px;
-}
-
-.legacy-note {
-  color: var(--faint);
-  font-size: 10px;
-  line-height: 1.6;
 }
 
 .history-row {

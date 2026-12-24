@@ -63,6 +63,7 @@ data class QuestionEntity(
     val explanation: String?,
     val material: String?,
     val subQuestionsJson: String?,
+    val wordBankJson: String? = null,
     val sortOrder: Int?,
     val updatedAt: String,
 )
@@ -304,6 +305,7 @@ data class PracticeQuestion(
     val explanation: String?,
     val material: String?,
     val subQuestionsJson: String?,
+    val wordBankJson: String? = null,
 )
 
 @Dao
@@ -375,7 +377,8 @@ interface SyncDao {
     @Query(
         """
         SELECT pq.id AS linkId, pq.questionId, pq.sortOrder, pq.score,
-               q.type, q.prompt, q.optionsJson, q.answer, q.explanation, q.material, q.subQuestionsJson
+               q.type, q.prompt, q.optionsJson, q.answer, q.explanation, q.material,
+               q.subQuestionsJson, q.wordBankJson
         FROM paper_question pq
         JOIN question q ON q.id = pq.questionId
         WHERE pq.paperId = :paperId
@@ -669,7 +672,7 @@ interface SyncDao {
         ReadingNoteEntity::class, ReadingProgressEntity::class, ReadingSessionEntity::class,
         AppUserEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
